@@ -2,157 +2,107 @@
   <!-- <app-navbar> moved to app shell (app.component.html) -->
 
   <main class="main-content">
-    <div class="hero-section">
-      <div class="hero-grid">
-        <div class="hero-content">
-          <div class="badge">
-            <span class="badge-dot"></span>
-            Live Monitoring
-          </div>
-          <h1 class="hero-title">
-            Never miss a<br/>
-            <span class="gradient-text">regulatory update</span>
-          </h1>
-          <p class="hero-description">
-            AI-powered tracking across NSE, SEBI and SEBI Master circulars
-          </p>
+    <section class="search-hero" aria-labelledby="home-title">
+      <div class="search-hero-content">
+        <h1 id="home-title" class="hero-title">
+          Search. Explore.<br />
+          <span class="gradient-text">Discover Circulars.</span>
+        </h1>
+        <p class="hero-description">
+          AI-powered tracking across NSE, SEBI and SEBI Master circulars
+        </p>
 
-          <div class="search-container">
-            <div class="search-box">
-              <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="11" cy="11" r="8"/>
-                <path d="m21 21-4.35-4.35"/>
-              </svg>
-              <input type="text" [(ngModel)]="searchQuery" placeholder="Search circulars, keywords, or topics..." class="search-input" (keyup.enter)="onSearch()" />
-              <button class="search-btn" (click)="onSearch()">Search</button>
-            </div>
+        <div class="hero-counts" aria-label="Circular totals">
+          <div class="hero-count">
+            <span class="hero-count-value">{{ loadingCounts ? '—' : (counts?.total == null ? '—' : (counts?.total | number)) }}</span>
+            <span class="hero-count-label">Total circulars</span>
           </div>
-
-          <!-- <div class="trust-badges">
-            <span class="trust-item">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <polyline points="12,6 12,12 16,14"/>
-              </svg>
-              Real-time Updates
-            </span>
-            <span class="trust-item">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 2a10 10 0 0 1 10 10c0 5.52-4.48 10-10 10S2 17.52 2 12c0-1.85.5-3.58 1.38-5.08"/>
-                <path d="M12 6v6l4 2"/>
-              </svg>
-              AI Summaries
-            </span>
-          </div> -->
+          <span class="hero-count-divider" aria-hidden="true"></span>
+          <div class="hero-count">
+            <span class="hero-count-value sebi-count">{{ loadingCounts ? '—' : (counts?.sebi == null ? '—' : (counts?.sebi | number)) }}</span>
+            <span class="hero-count-label">SEBI</span>
+          </div>
+          <span class="hero-count-divider" aria-hidden="true"></span>
+          <div class="hero-count">
+            <span class="hero-count-value nse-count">{{ loadingCounts ? '—' : (counts?.nse == null ? '—' : (counts?.nse | number)) }}</span>
+            <span class="hero-count-label">NSE</span>
+          </div>
         </div>
 
-        <div class="hero-visual">
-          <div class="dashboard-card">
-            <div class="card-header">
-              <div class="card-title" *ngIf="!isApiError">
-                <span class="pulse"></span>
-                Latest Circulars 
-                <span class="today-date count-badge datecard" *ngIf="!loadingCirculars">
-                  ({{today | date:'dd-MMM-yyyy'}})
-                </span>
-                <span class="today-counts" *ngIf="!loadingCirculars">
-                  <span class="count-badge sebi">{{ todaySebiCount }} SEBI</span>
-                  <span class="count-badge nse">{{ todayNseCount }} NSE</span>
-                </span>
-              </div>
-              <div class="card-title" *ngIf="isApiError">
-                Latest Circulars
-              </div>
-              <span class="card-badge" *ngIf="!isApiError">Live</span>
-            </div>
-            <div class="circular-list" *ngIf="loadingCirculars; else circularsContent">
-              <div class="circular-item skeleton">
-                <div class="exchange-badge skeleton-badge"></div>
-                <div class="circular-info">
-                  <span class="skeleton-text skeleton-title"></span>
-                  <span class="skeleton-text skeleton-time"></span>
-                </div>
-              </div>
-              <div class="circular-item skeleton">
-                <div class="exchange-badge skeleton-badge"></div>
-                <div class="circular-info">
-                  <span class="skeleton-text skeleton-title"></span>
-                  <span class="skeleton-text skeleton-time"></span>
-                </div>
-              </div>
-              <div class="circular-item skeleton">
-                <div class="exchange-badge skeleton-badge"></div>
-                <div class="circular-info">
-                  <span class="skeleton-text skeleton-title"></span>
-                  <span class="skeleton-text skeleton-time"></span>
-                </div>
-              </div>
-              <div class="circular-item skeleton">
-                <div class="exchange-badge skeleton-badge"></div>
-                <div class="circular-info">
-                  <span class="skeleton-text skeleton-title"></span>
-                  <span class="skeleton-text skeleton-time"></span>
-                </div>
-              </div>
-            </div>
-            <ng-template #circularsContent>
-              <div class="circular-list" *ngIf="circulars?.length; else noCirculars">
-                <div class="circular-item" *ngFor="let circ of circulars ?? []" (click)="navigateToCircular(circ.id)">
-                  <div class="exchange-badge" [class]="circ.source.toLowerCase()">{{ circ.source }}</div>
-                  <div class="circular-info">
-                    <span class="circular-title">{{ circ.title }}</span>
-                    <span class="circular-time">{{ circ.issue_date | date:'dd-MMM-yyyy' }}</span>
-                  </div>
-                </div>
-              </div>
-              <ng-template #noCirculars>
-                <div class="circular-list">
-                  <div class="circular-item">
-                    <div class="exchange-badge sebi">SEBI</div>
-                    <div class="circular-info">
-                      <span class="circular-title">No circulars available</span>
-                      <span class="circular-time">Check connection</span>
-                    </div>
-                  </div>
-                </div>
-              </ng-template>
-            </ng-template>
+        <div class="search-container">
+          <div class="search-box">
+            <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.35-4.35"/>
+            </svg>
+            <input type="text" [(ngModel)]="searchQuery" placeholder="Search circulars, keywords, or topics..." class="search-input" aria-label="Search circulars, keywords, or topics" (keyup.enter)="onSearch()" />
+            <button class="search-btn" type="button" (click)="onSearch()">Search</button>
           </div>
-        </div>
-      </div>
-    </div>
-
-    <section class="stats-section">
-      <div class="stats-container three-col">
-        <div class="stat-card">
-          <div class="stat-value" *ngIf="!loadingCounts; else loadingTotal">
-            {{ counts?.total == null ? '—' : (counts?.total | number) }}
-          </div>
-          <ng-template #loadingTotal>
-            <div class="stat-value skeleton-count"></div>
-          </ng-template>
-          <div class="stat-label">Total Circulars</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-value stat-value-sebi" *ngIf="!loadingCounts; else loadingSebi">
-            {{ counts?.sebi == null ? '—' : (counts?.sebi | number) }}
-          </div>
-          <ng-template #loadingSebi>
-            <div class="stat-value skeleton-count"></div>
-          </ng-template>
-          <div class="stat-label">SEBI Circulars</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-value stat-value-nse" *ngIf="!loadingCounts; else loadingNse">
-            {{ counts?.nse == null ? '—' : (counts?.nse | number) }}
-          </div>
-          <ng-template #loadingNse>
-            <div class="stat-value skeleton-count"></div>
-          </ng-template>
-          <div class="stat-label">NSE Circulars</div>
         </div>
       </div>
     </section>
+
+    <section class="today-circulars-section" aria-labelledby="today-circulars-title">
+      <div class="today-circulars-container">
+        <header class="today-circulars-header">
+          <div>
+            <h2 id="today-circulars-title">
+              Latest circulars <span class="latest-date">· {{ today | date:'EEEE, dd MMMM yyyy' }}</span>
+            </h2>
+          </div>
+          <div class="exchange-filters" role="group" aria-label="Filter circulars by exchange">
+            <button type="button" class="exchange-filter" [class.active]="selectedExchange === 'ALL'"
+              [attr.aria-pressed]="selectedExchange === 'ALL'" (click)="setExchange('ALL')">
+              All <span class="filter-count">{{ todayTotalCount }}</span>
+            </button>
+            <button type="button" class="exchange-filter" [class.active]="selectedExchange === 'SEBI'"
+              [attr.aria-pressed]="selectedExchange === 'SEBI'" (click)="setExchange('SEBI')">
+              SEBI <span class="filter-count">{{ todaySebiCount }}</span>
+            </button>
+            <button type="button" class="exchange-filter" [class.active]="selectedExchange === 'NSE'"
+              [attr.aria-pressed]="selectedExchange === 'NSE'" (click)="setExchange('NSE')">
+              NSE <span class="filter-count">{{ todayNseCount }}</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="timeline-loading" *ngIf="loadingCirculars" aria-label="Loading today’s circulars">
+          <div class="timeline-loading-row" *ngFor="let item of [1, 2, 3]">
+            <span class="timeline-loading-dot"></span>
+            <div class="timeline-loading-content">
+              <span class="skeleton-text skeleton-title"></span>
+              <span class="skeleton-text skeleton-time"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="timeline-error" *ngIf="!loadingCirculars && isApiError" role="status">
+          We couldn’t load today’s circulars. Please try again later.
+        </div>
+
+        <div class="circular-timeline" *ngIf="!loadingCirculars && !isApiError && filteredCirculars.length">
+          <button class="timeline-item" type="button" *ngFor="let circ of filteredCirculars"
+            (click)="navigateToCircular(circ.id)">
+            <span class="exchange-badge" [class]="circ.source.toLowerCase()">{{ sourceLabel(circ.source) }}</span>
+            <span class="timeline-entry">
+              <span class="timeline-title">{{ circ.title }}</span>
+              <span class="timeline-reference">{{ circ.full_reference || circ.circular_id }}</span>
+            </span>
+            <svg class="timeline-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="timeline-empty" *ngIf="!loadingCirculars && !isApiError && !filteredCirculars.length" role="status">
+          <span class="quiet-icon" aria-hidden="true">☼</span>
+          <h3>{{ emptyCircularMessage }}</h3>
+          <p>No new updates for this selection today.</p>
+        </div>
+      </div>
+    </section>
+
+    <hr class="section-divider" />
 
     <section class="features-section">
       <div class="features-header">
@@ -177,8 +127,8 @@
               <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
             </svg>
           </div>
-          <h3>Real-time Alerts</h3>
-          <p>Instant notifications for new circulars matching your watchlist criteria</p>
+          <h3>Daily Alerts</h3>
+          <p>Stay on top of new circulars with alerts tailored to your watchlist.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon green">
@@ -188,6 +138,35 @@
           </div>
           <h3>Regulatory Notes</h3>
           <p>Annotate key regulatory passages and assign them to subject matter experts</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon green">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="17" rx="2" />
+              <path d="M16 2v4M8 2v4M3 10h18M8 14h3M8 17h6" />
+            </svg>
+          </div>
+          <h3>Upcoming Changes</h3>
+          <p>See regulatory changes and important effective dates coming up.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon purple">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z" />
+              <path d="m19 14 1.1 2.9L23 18l-2.9 1.1L19 22l-1.1-2.9L15 18l2.9-1.1L19 14z" />
+            </svg>
+          </div>
+          <h3>AI Summaries</h3>
+          <p>Get concise summaries to understand the key points in each circular.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon blue">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M4 5h16l-6.5 7.5V19l-3 1v-7.5L4 5z" />
+            </svg>
+          </div>
+          <h3>Persona Filters</h3>
+          <p>Focus on circulars that matter to your role and areas of responsibility.</p>
         </div>
       </div>
     </section>

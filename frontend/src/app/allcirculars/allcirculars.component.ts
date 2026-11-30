@@ -26,6 +26,13 @@ export class AllCircularsComponent implements OnInit {
   showSignatoryDropdown = false;
   showCircNoDropdown = false;
   showDepartmentDropdown = false;
+  showMoreFilters = false;
+  showCustomDateRange = false;
+  private calendarStartSelection = '';
+  selectedDatePreset = '';
+  calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  readonly calendarWeekdays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  readonly calendarMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   circNoDropdownLoading = false;
   // circularNoSelected: string[] = [];
   signatoryOptions: string[] = [];
@@ -51,7 +58,19 @@ export class AllCircularsComponent implements OnInit {
 
   circNoSearchControl = new FormControl('');
 
-  availableYears: number[] = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i);
+  get datePresets(): Array<{ value: string; label: string }> {
+    const year = new Date().getFullYear();
+    return [
+      { value: '1d', label: '1D' },
+      { value: '1w', label: '1W' },
+      { value: '1m', label: '1M' },
+      { value: '3m', label: '3M' },
+      { value: '6m', label: '6M' },
+      { value: 'cy', label: String(year) },
+      { value: 'cy-1', label: String(year - 1) },
+      { value: 'cy-2', label: String(year - 2) }
+    ];
+  }
 
   pagination = {
     limit: 10,
@@ -83,14 +102,14 @@ export class AllCircularsComponent implements OnInit {
 
   exchangeLabel = exchangeLabel;
 
-  getAvailableYears(): number[] {
-    const currentYear = new Date().getFullYear();
-    return Array.from({ length: 4 }, (_, i) => currentYear - i);
-  }
-
   ngOnInit(): void {
     console.log('Initial filters:', this.state.filters);
-    this.availableYears = this.getAvailableYears();
+    this.showCustomDateRange = false;
+    this.selectedDatePreset = this.matchingDatePreset();
+    if (this.isCustomDateSelected) {
+      const start = this.parseCalendarDate(this.state.filters.from_date);
+      if (start) this.calendarMonth = new Date(start.getFullYear(), start.getMonth(), 1);
+    }
     this.loadSignatoryOptions();
     this.loadDepartmentOptions(this.state.filters.source);
     this.loadCirculars();
@@ -194,6 +213,10 @@ export class AllCircularsComponent implements OnInit {
     if (this.showDepartmentDropdown && !target.closest('.multi-select')) {
       this.showDepartmentDropdown = false;
     }
+
+    if (this.showCustomDateRange && !target.closest('.calendar-popover')) {
+      this.showCustomDateRange = false;
+    }
   }
 
 
@@ -265,6 +288,141 @@ export class AllCircularsComponent implements OnInit {
     return !!this.state.filters.from_date || !!this.state.filters.to_date;
   }
 
+  get isCustomDateSelected(): boolean {
+    return this.hasDateRange && this.state.filters.selectedyear === null && !this.selectedDatePreset;
+  }
+
+  get customDateLabel(): string {
+    const start = this.formatCalendarDate(this.state.filters.from_date);
+    const end = this.formatCalendarDate(this.state.filters.to_date);
+    return end ? `${start} – ${end}` : start;
+  }
+
+  get calendarMonthLabel(): string {
+    return this.calendarMonth.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+  }
+
+  get calendarYears(): number[] {
+    const currentYear = new Date().getFullYear();
+    const lastYear = currentYear + 20;
+    return Array.from({ length: lastYear - 1899 }, (_, index) => lastYear - index);
+  }
+
+  setCalendarMonth(month: number, year: number): void {
+    this.calendarMonth = new Date(Number(year), Number(month), 1);
+  }
+
+  get calendarDays(): Array<Date | null> {
+    const year = this.calendarMonth.getFullYear();
+    const month = this.calendarMonth.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const count = new Date(year, month + 1, 0).getDate();
+    return [
+      ...Array<Date | null>(firstWeekday).fill(null),
+      ...Array.from({ length: count }, (_, i) => new Date(year, month, i + 1))
+    ];
+  }
+
+  private parseCalendarDate(value: string): Date | null {
+    if (!value) return null;
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+
+  private toCalendarDateValue(date: Date): string {
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+  }
+
+  private shiftCalendarDate(date: Date, months: number): Date {
+    const targetMonth = date.getMonth() + months;
+    const firstOfTarget = new Date(date.getFullYear(), targetMonth, 1);
+    const finalDay = new Date(firstOfTarget.getFullYear(), firstOfTarget.getMonth() + 1, 0).getDate();
+    return new Date(firstOfTarget.getFullYear(), firstOfTarget.getMonth(), Math.min(date.getDate(), finalDay));
+  }
+
+  private rangeForDatePreset(value: string, today: Date): { from: Date; to: Date } {
+    const year = today.getFullYear();
+    if (value === '1d') return { from: today, to: today };
+    if (value === '1w') return { from: new Date(year, today.getMonth(), today.getDate() - 6), to: today };
+    if (value === '1m') return { from: this.shiftCalendarDate(today, -1), to: today };
+    if (value === '3m') return { from: this.shiftCalendarDate(today, -3), to: today };
+    if (value === '6m') return { from: this.shiftCalendarDate(today, -6), to: today };
+    const yearOffset = value === 'cy-1' ? 1 : value === 'cy-2' ? 2 : 0;
+    const selectedYear = year - yearOffset;
+    return {
+      from: new Date(selectedYear, 0, 1),
+      to: yearOffset === 0 ? today : new Date(selectedYear, 11, 31)
+    };
+  }
+
+  private matchingDatePreset(): string {
+    if (!this.hasDateRange) return '';
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return this.datePresets.find(preset => {
+      const range = this.rangeForDatePreset(preset.value, today);
+      return this.state.filters.from_date === this.toCalendarDateValue(range.from) &&
+        this.state.filters.to_date === this.toCalendarDateValue(range.to);
+    })?.value ?? '';
+  }
+
+  selectDatePreset(value: string): void {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const range = this.rangeForDatePreset(value, today);
+    this.state.filters.selectedyear = null;
+    this.state.filters.from_date = this.toCalendarDateValue(range.from);
+    this.state.filters.to_date = this.toCalendarDateValue(range.to);
+    this.selectedDatePreset = value;
+    this.showCustomDateRange = false;
+    this.calendarStartSelection = '';
+    this.onApply();
+  }
+
+  private formatCalendarDate(value: string): string {
+    const date = this.parseCalendarDate(value);
+    return date ? date.toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  }
+
+  shiftCalendarMonth(amount: number): void {
+    this.calendarMonth = new Date(this.calendarMonth.getFullYear(), this.calendarMonth.getMonth() + amount, 1);
+  }
+
+  isCalendarDateSelected(date: Date): boolean {
+    const value = this.toCalendarDateValue(date);
+    return value === this.state.filters.from_date || value === this.state.filters.to_date;
+  }
+
+  isCalendarDateInRange(date: Date): boolean {
+    const value = this.toCalendarDateValue(date);
+    return !!this.state.filters.from_date && !!this.state.filters.to_date &&
+      value >= this.state.filters.from_date && value <= this.state.filters.to_date;
+  }
+
+  selectCalendarDate(date: Date): void {
+    const value = this.toCalendarDateValue(date);
+    this.state.filters.selectedyear = null;
+    if (!this.calendarStartSelection) {
+      this.calendarStartSelection = value;
+      this.state.filters.from_date = value;
+      this.state.filters.to_date = '';
+      return;
+    }
+    if (value < this.calendarStartSelection) {
+      this.calendarStartSelection = value;
+      this.state.filters.from_date = value;
+      this.state.filters.to_date = '';
+      return;
+    }
+    this.state.filters.from_date = this.calendarStartSelection;
+    this.state.filters.to_date = value;
+    this.calendarStartSelection = '';
+    this.showCustomDateRange = false;
+    this.onApply();
+  }
+
   get hasCircularNos(): boolean {
     return this.state.filters.circular_nos.length > 0;
   }
@@ -277,10 +435,17 @@ export class AllCircularsComponent implements OnInit {
     return this.state.filters.department !== '';
   }
 
+  get hasAdvancedFilters(): boolean {
+    return this.hasCircularNos || this.hasSignatories || this.hasDepartment;
+  }
+
   clearDateRange(): void {
     this.state.filters.from_date = '';
     this.state.filters.to_date = '';
     this.state.filters.selectedyear = null;
+    this.selectedDatePreset = '';
+    this.showCustomDateRange = false;
+    this.calendarStartSelection = '';
     this.onApply();
   }
 
@@ -372,6 +537,9 @@ export class AllCircularsComponent implements OnInit {
   }
   clearFilters(): void {
     this.state.filters.selectedyear = null;
+    this.selectedDatePreset = '';
+    this.showCustomDateRange = false;
+    this.calendarStartSelection = '';
     this.state.filters.source = ExchangeSource.SEBI;
     this.state.filters.from_date = '';
     this.state.filters.to_date = '';
@@ -406,6 +574,9 @@ export class AllCircularsComponent implements OnInit {
 
   onYearSelect(year: number | null): void {
     this.state.filters.selectedyear = year;
+    this.selectedDatePreset = '';
+    this.showCustomDateRange = false;
+    this.calendarStartSelection = '';
     if (year !== null) {
       this.state.filters.from_date = `${year}-01-01`;
       this.state.filters.to_date = `${year}-12-31`;
@@ -414,5 +585,20 @@ export class AllCircularsComponent implements OnInit {
       this.state.filters.to_date = '';
     }
     this.onApply();
+  }
+
+  onCustomDateRangeClick(): void {
+    this.selectedDatePreset = '';
+    if (this.state.filters.selectedyear !== null) {
+      this.state.filters.from_date = '';
+      this.state.filters.to_date = '';
+      this.state.filters.selectedyear = null;
+    }
+    if (this.state.filters.from_date) {
+      const start = this.parseCalendarDate(this.state.filters.from_date);
+      if (start) this.calendarMonth = new Date(start.getFullYear(), start.getMonth(), 1);
+    }
+    this.calendarStartSelection = '';
+    this.showCustomDateRange = true;
   }
 }

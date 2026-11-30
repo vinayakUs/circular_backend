@@ -1,7 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { marked } from 'marked';
 
@@ -21,9 +21,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
   styleUrl: './ai-search.component.css',
   standalone: true
 })
-export class AiSearchComponent {
+export class AiSearchComponent implements OnInit {
   private api = inject(AiSearchApiService);
   private router = inject(Router);
+  private route = inject(ActivatedRoute);
   private sanitizer = inject(DomSanitizer);
 
   query = '';
@@ -36,6 +37,15 @@ export class AiSearchComponent {
   copied = false;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   private summaryHtmlCache: { text: string; value: SafeHtml } | null = null;
+
+  ngOnInit(): void {
+    this.route.queryParamMap.subscribe(params => {
+      const query = params.get('q')?.trim() ?? '';
+      if (!query || query === this.query) return;
+      this.query = query;
+      this.submit();
+    });
+  }
 
   get understoodAs(): string {
     return this.payload?.response.understood_as || this.payload?.plan.understood_as || '';

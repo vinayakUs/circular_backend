@@ -193,7 +193,7 @@ export class CircularsApiService {
 
   getLatestCirculars(): Observable<PaginatedCircularsResponse> {
     const today: string = new Date().toISOString().split('T')[0];
-    const url = `${this.baseUrl}/api/circulars?offset=0&from_date=${today}&to_date=${today}`;
+    const url = `${this.baseUrl}/api/circulars?limit=100&offset=0&from_date=${today}&to_date=${today}`;
     return this.http.get<PaginatedCircularsResponse>(url);
   }
 

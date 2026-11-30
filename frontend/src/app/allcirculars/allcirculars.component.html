@@ -6,87 +6,70 @@
       <h1 class="page-title">Circulars</h1>
       <p class="page-subtitle">Browse circulars from NSE and SEBI</p>
 
-      <section class="topfilter-section">
-        <div class="content-grid">
-          <aside class="filters-sidebar"></aside>
-
-          <div class="results-panel">
-            <div class="filter-year-section">
-              <span class="filter-label">From:</span>
-              <div class="horizontal">
-                <button
-                  *ngFor="let y of availableYears"
-                  type="button"
-                  class="filter-tab"
-                  [class.active]="state.filters.selectedyear === y"
-                  (click)="onYearSelect(y)"
-                >
-                  {{ y }}
-                </button>
-                <button
-                  *ngIf="state.filters.selectedyear !== null"
-                  type="button"
-                  class="filter-tab clear-year"
-                  (click)="onYearSelect(null)"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section class="circulars-section">
         <div class="content-grid">
-          <aside class="filters-sidebar">
-            <div class="filter-group">
-              <span class="filter-label">Regulator</span>
+          <aside class="filters-sidebar" [class.show-advanced]="showMoreFilters">
+            <div class="primary-filters">
+            <div class="filter-group source-filter-group">
+              <span class="filter-label">Source</span>
               <div class="filter-tabs horizontal">
-                <button
-                  *ngFor="let key of exchanges"
-                  type="button"
-                  class="filter-tab"
-                  [class.active]="
-                    state.filters.source === getExchangeValue(key)
-                  "
-                  (click)="onExchangeChange(getExchangeValue(key))"
-                >
-                  {{ exchangeLabel(key) }}
-                </button>
+                <button *ngFor="let key of exchanges" type="button" class="filter-tab" [class.active]="state.filters.source === getExchangeValue(key)" (click)="onExchangeChange(getExchangeValue(key))">{{ exchangeLabel(key) }}</button>
               </div>
             </div>
-
-            <div class="filter-group">
+            <div class="filter-group date-filter">
               <div class="filter-label-row">
-                <span class="filter-label">Date Range</span>
-                <button
-                  *ngIf="hasDateRange"
-                  type="button"
-                  class="filter-label-clear"
-                  (click)="clearDateRange()"
-                >
-                  Clear
-                </button>
+                <span class="filter-label">Date</span>
               </div>
-              <div class="date-input">
-                <label class="date-label">From</label>
-                <input
-                  type="date"
-                  class="date-field"
-                  [(ngModel)]="state.filters.from_date"
-                />
+              <div class="date-controls">
+                <div class="filter-tabs horizontal date-options" role="group" aria-label="Date filter" *ngIf="!isCustomDateSelected || showCustomDateRange">
+                  <button *ngFor="let preset of datePresets" type="button" class="filter-tab" [class.active]="selectedDatePreset === preset.value" (click)="selectDatePreset(preset.value)">{{ preset.label }}</button>
+                  <button type="button" class="filter-tab" (click)="$event.stopPropagation(); onCustomDateRangeClick()">Custom</button>
+                </div>
+                <button *ngIf="isCustomDateSelected && !showCustomDateRange" type="button" class="filter-tab custom-range-summary" [class.active]="true" (click)="$event.stopPropagation(); onCustomDateRangeClick()">{{ customDateLabel }}</button>
+                <button *ngIf="hasDateRange" type="button" class="filter-label-clear date-clear" (click)="clearDateRange()">Clear</button>
               </div>
-              <div class="date-input">
-                <label class="date-label">To</label>
-                <input
-                  type="date"
-                  class="date-field"
-                  [(ngModel)]="state.filters.to_date"
-                />
+              <div class="calendar-popover" *ngIf="showCustomDateRange" (click)="$event.stopPropagation()">
+                <div class="calendar-header">
+                  <button type="button" class="calendar-nav" aria-label="Previous month" (click)="shiftCalendarMonth(-1)">‹</button>
+                  <div class="calendar-selectors">
+                    <select aria-label="Select month" [ngModel]="calendarMonth.getMonth()" (ngModelChange)="setCalendarMonth($event, calendarMonth.getFullYear())">
+                      <option *ngFor="let month of calendarMonths; let i = index" [ngValue]="i">{{ month }}</option>
+                    </select>
+                    <select aria-label="Select year" [ngModel]="calendarMonth.getFullYear()" (ngModelChange)="setCalendarMonth(calendarMonth.getMonth(), $event)">
+                      <option *ngFor="let year of calendarYears" [ngValue]="year">{{ year }}</option>
+                    </select>
+                  </div>
+                  <button type="button" class="calendar-nav" aria-label="Next month" (click)="shiftCalendarMonth(1)">›</button>
+                </div>
+                <div class="calendar-grid calendar-weekdays"><span *ngFor="let day of calendarWeekdays">{{ day }}</span></div>
+                <div class="calendar-grid calendar-days">
+                  <ng-container *ngFor="let day of calendarDays">
+                    <span *ngIf="!day" class="calendar-empty"></span>
+                    <button *ngIf="day" type="button" class="calendar-day" [class.is-selected]="isCalendarDateSelected(day)" [class.in-range]="isCalendarDateInRange(day)" (click)="selectCalendarDate(day)">{{ day.getDate() }}</button>
+                  </ng-container>
+                </div>
+                <div class="calendar-hint">{{ state.filters.from_date && !state.filters.to_date ? 'Select an end date' : 'Select a start date' }}</div>
               </div>
             </div>
 
+            <div class="filter-group applicable-filter">
+              <span class="filter-label">Applicable to NSE</span>
+              <div class="filter-tabs horizontal">
+                <button class="filter-tab" [class.active]="state.filters.applicable_to_nse === null" (click)="onApplicableToNseChange(null)">All</button>
+                <button class="filter-tab" [class.active]="state.filters.applicable_to_nse === true" (click)="onApplicableToNseChange(true)">Yes</button>
+                <button class="filter-tab" [class.active]="state.filters.applicable_to_nse === false" (click)="onApplicableToNseChange(false)">No</button>
+              </div>
+            </div>
+
+            <button type="button" class="primary-clear-btn" (click)="clearFilters()">Reset filters</button>
+            <button type="button" class="more-filters-toggle" [attr.aria-expanded]="showMoreFilters" aria-controls="all-circulars-advanced-filters" (click)="showMoreFilters = !showMoreFilters">
+              More filters
+              <span class="more-filters-count" *ngIf="hasAdvancedFilters">Active</span>
+              <svg viewBox="0 0 20 20" aria-hidden="true" [class.rotated]="showMoreFilters"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            </div>
+
+            <div id="all-circulars-advanced-filters" class="advanced-filters-panel" [class.is-open]="showMoreFilters" [attr.aria-hidden]="!showMoreFilters">
             <div class="filter-group">
               <div class="filter-label-row">
                 <span class="filter-label">Circular No</span>
@@ -308,39 +291,12 @@
               </div>
             </div>
 
-            <div class="filter-group">
-              <span class="filter-label">Applicable to NSE</span>
-              <div class="filter-tabs horizontal">
-                <button
-                  class="filter-tab"
-                  [class.active]="state.filters.applicable_to_nse === null"
-                  (click)="onApplicableToNseChange(null)"
-                >
-                  All
-                </button>
-                <button
-                  class="filter-tab"
-                  [class.active]="state.filters.applicable_to_nse === true"
-                  (click)="onApplicableToNseChange(true)"
-                >
-                  Yes
-                </button>
-                <button
-                  class="filter-tab"
-                  [class.active]="state.filters.applicable_to_nse === false"
-                  (click)="onApplicableToNseChange(false)"
-                >
-                  No
-                </button>
-              </div>
+            <div class="filters-actions">
+              <button class="clear-btn full-width" (click)="clearFilters()">Reset filters</button>
+              <button class="apply-btn full-width" (click)="onApply()">Apply Filters</button>
+            </div>
             </div>
 
-            <button class="clear-btn full-width" (click)="clearFilters()">
-              Clear filters
-            </button>
-            <button class="apply-btn full-width" (click)="onApply()">
-              Apply Filters
-            </button>
           </aside>
 
           <div class="results-panel">

@@ -107,6 +107,9 @@
             <p class="circular-title">{{ item.title }}</p>
             <p class="circular-summary" *ngIf="item.short_summary">{{ item.short_summary }}</p>
             <p class="circular-dept" *ngIf="item.department">{{ item.department }}</p>
+            <span class="applicability-badge" [class.not-applicable]="item.applicable_to_nse === false" *ngIf="item.applicable_to_nse !== null && item.applicable_to_nse !== undefined">
+              {{ item.applicable_to_nse ? 'Applicable to NSE' : 'Not Applicable to NSE' }}
+            </span>
           </div>
         </div>
         <ng-template #noCards>

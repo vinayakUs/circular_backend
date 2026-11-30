@@ -31,6 +31,7 @@ def record_to_row(rec: Any, **extra: Any) -> Row:
     return {
         "id": str(rec.id), "circular_id": rec.circular_id, "source": rec.source,
         "full_reference": rec.full_reference, "department": rec.department, "title": rec.title,
+        "applicable_to_nse": getattr(rec, "applicable_to_nse", None),
         "issue_date": rec.issue_date.isoformat() if hasattr(rec.issue_date, "isoformat") else str(rec.issue_date),
         "status": rec.status, "url": rec.url, "pdf_url": rec.pdf_url,
         "short_summary": None, "score": None, "match": None, **extra,

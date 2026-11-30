@@ -95,6 +95,7 @@ def finalize_citations(text: str | None, allowed: set[str], lookup: Callable[[st
 def to_result(h: dict[str, Any]) -> dict[str, Any]:
     return {"id": h["id"], "circular_id": h["circular_id"], "source": h["source"],
             "circular_no": h["full_reference"], "department": h["department"], "title": h["title"],
+            "applicable_to_nse": h.get("applicable_to_nse"),
             "issue_date": h["issue_date"], "status": h["status"], "short_summary": h.get("short_summary"),
             "url": h.get("pdf_url") or h.get("url"), "match": h.get("match"), "score": h.get("score")}
 

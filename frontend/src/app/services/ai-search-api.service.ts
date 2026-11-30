@@ -22,6 +22,7 @@ export interface AiSearchResultItem {
   title: string;
   url: string;
   department: string | null;
+  applicable_to_nse: boolean | null;
   short_summary: string | null;
 }
 
