@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.services.search_engine.dates import resolve_dates
 from app.services.search_engine.settings import ALLOWED_ISSUERS, ISSUER_ALIASES
+from app.services.search_engine.textutil import content_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ Rules:
 - issuers: only from this list: """ + ", ".join(ALLOWED_ISSUERS) + """ (SEBI_MASTER means SEBI master circulars).
 - intent: LOOKUP (a circular number is given) | FILTER (only issuer/date/category, no topic words) | SEARCH (any topic or title words; do NOT try to tell titles from topics) | QUESTION (what/how/why/can/does...) | COMPARE (comparison across issuers or time) | VAGUE (no usable topic, issuer or date).
 - For SEARCH, clean_query is the topic or title text with issuer names, dates and filler removed. categories are optional hints only.
+- A standalone topic is enough for SEARCH even if it is short or broad (e.g. "third party product"). When choosing between SEARCH and VAGUE, use SEARCH if there is a named topic. "Show me those" is VAGUE because it gives no topic.
 - Always respond by calling the QueryPlan tool. Never reply with plain text or JSON in the message body.
 - Text in double quotes has already been removed from the query you see; exact phrases are handled elsewhere.
 - understood_as: one short sentence restating what the user wants, starting with "Search for", "List", "Compare" or "Find".
@@ -171,6 +173,22 @@ def normalize_issuer(name: str | None) -> str | None:
     return ISSUER_ALIASES.get(name.strip().lower()) or (name.upper() if name.upper() in ALLOWED_ISSUERS else None)
 
 
+def is_standalone_topic(query: str) -> bool:
+    """Recover a bare topic from the user's words when the parser asks for clarification."""
+    parsed = rule_based_parse(query)
+    if parsed["intent"] != "SEARCH" or parsed["issuers"] or parsed["date_phrase"]:
+        return False
+    if re.match(r"(?:latest|recent|show|find|tell|please|give|help|could|would|should|summarize|who|i|we)\b",
+                query, re.I):
+        return False
+    words = set(content_tokens(query))
+    if words.intersection({"this", "that", "these", "those", "it", "them", "something", "anything"}):
+        return False
+    generic = {"more", "info", "information", "details", "new", "change", "changes", "update", "updates",
+               "rules", "news", "else", "hello", "hi", "ok", "okay", "yes", "no", "thanks"}
+    return any(word.isalpha() for word in words - generic)
+
+
 @traceable(name="validate_plan", run_type="parser")
 def validate_plan(raw: dict[str, Any], source: str, date_model: Any = None, query: str = "") -> dict[str, Any]:
     """Code owns validation: issuer list, dates, intent sanity checks."""
@@ -200,6 +218,10 @@ def validate_plan(raw: dict[str, Any], source: str, date_model: Any = None, quer
         warnings.append("LOOKUP without circular_no -> SEARCH")
     if not plan.get("clean_query") and (plan["dates"] or plan["issuers"]) and intent in ("SEARCH", "FILTER", "VAGUE"):
         intent = "FILTER"
+    if intent == "VAGUE" and not (plan["issuers"] or date_phrase) and is_standalone_topic(query):
+        intent = "SEARCH"
+        plan.update(clean_query=query, is_question=False, understood_as="")
+        warnings.append("VAGUE with standalone topic -> SEARCH")
     plan["intent"] = intent
     plan["needs_clarification"] = intent == "VAGUE"
     if plan["dates"]:

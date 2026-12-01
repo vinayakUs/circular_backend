@@ -3,6 +3,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 from types import SimpleNamespace
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from app.services.search_engine.answer import finalize_citations
@@ -110,10 +111,25 @@ def test_weak_search_escalates_to_agent_and_verify_drops_unseen_ids(recs):
     assert any("INVENTED1" in w for w in r["warnings"])
 
 
-def test_agent_clarification_for_vague_query(recs):
+@pytest.mark.parametrize("query", ["third party product", "Third-Party Product", "code of conduct"])
+def test_vague_plan_for_named_topic_runs_search(recs, query):
+    parser = FakeChat([plan_call(intent="VAGUE", needs_clarification=True, understood_as="Which topic?")])
+    eng, rt = engine(recs, parser=parser)
+    rt.passages = [{**rt.rows[0], "text": query, "chunk_index": 0, "page": None}]
+    out = eng.run(query)
+    assert out["plan"]["intent"] == "SEARCH"
+    assert not out["plan"]["needs_clarification"]
+    assert out["plan"]["understood_as"] == f"Search for {query}"
+    assert out["route"] == "run_query"
+    assert ("title", query) in rt.calls and ("chunks", query, None) in rt.calls
+    assert out["response"]["results"][0]["circular_id"] == rt.rows[0]["circular_id"]
+
+
+@pytest.mark.parametrize("query", ["latest changes", "latest changes for brokers", "show me those", "more details"])
+def test_agent_clarification_for_vague_query(recs, query):
     agent = FakeChat([tool_call("final_answer", {"clarification": "Which exchange and what period?"})])
     eng, _ = engine(recs, parser=FakeChat([plan_call(intent="VAGUE", clean_query="changes")]), agent=agent)
-    r = eng.run("latest changes")["response"]
+    r = eng.run(query)["response"]
     assert r["mode"] == "ANSWER" and r["message"] == "Which exchange and what period?"
 
 
