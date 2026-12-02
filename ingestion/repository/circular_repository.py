@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from json import loads as json_loads
 import logging
+import re
 from typing import Any
 from uuid import UUID
 
@@ -298,22 +299,32 @@ class CircularRepository:
             return self._row_to_record(cursor.fetchone())
 
     def get_record_by_full_reference(self, reference: str) -> CircularRecord | None:
+        select_record = """
+            SELECT id, source, circular_id, source_item_key, full_reference,
+                   department, title, issue_date, effective_date, url, pdf_url,
+                   content_hash, status, error_message, detected_at,
+                   created_at, updated_at, es_indexed_at, es_chunk_count,
+                   es_index_name, applicable_to_nse, is_active
+            FROM circulars
+        """
         with self.db_pool.acquire() as conn:
             cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT id, source, circular_id, source_item_key, full_reference,
-                       department, title, issue_date, effective_date, url, pdf_url,
-                       content_hash, status, error_message, detected_at,
-                       created_at, updated_at, es_indexed_at, es_chunk_count,
-                       es_index_name, applicable_to_nse, is_active
-                FROM circulars
-                WHERE UPPER(full_reference) = %s
-                LIMIT 1
-                """,
-                (reference.upper(),),
-            )
-            return self._row_to_record(cursor.fetchone())
+            cursor.execute(select_record + " WHERE UPPER(full_reference) = %s LIMIT 1", (reference.upper(),))
+            row = cursor.fetchone()
+            if row is None and re.match(r"(?:HO|SEBI|CIR)\s*/", reference, re.I):
+                # Ingested SEBI references retain spaces printed around slash separators.
+                compact = re.sub(r"\s*/\s*", "/", reference).upper()
+                cursor.execute(
+                    select_record + """
+                    WHERE source IN ('SEBI', 'SEBI_MASTER')
+                      AND regexp_replace(upper(full_reference), '[[:space:]]*/[[:space:]]*', '/', 'g') = %s
+                    ORDER BY is_active DESC NULLS LAST, id
+                    LIMIT 1
+                    """,
+                    (compact,),
+                )
+                row = cursor.fetchone()
+            return self._row_to_record(row)
 
     def list_active_same_title(
         self, source: str, title: str

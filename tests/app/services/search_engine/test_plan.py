@@ -20,6 +20,21 @@ def test_regex_precheck_finds_circular_numbers():
     assert regex_precheck("margin framework") is None
 
 
+def test_sebi_ho_number_with_parentheses_and_slash_spacing():
+    llm = FakeChat()
+    reference = "HO/47/17/12(39)2026-MRD-POD4/ I/26896/2026"
+    for number in (reference, reference.replace("/ I/", "/I/")):
+        plan = parse_query_text(number, llm)
+        assert plan["intent"] == "LOOKUP"
+        assert plan["circular_no"] == number
+
+    question = parse_query_text(f"summarize {reference}", llm)
+    assert question["intent"] == "QUESTION"
+    assert question["circular_no"] == reference
+    assert question["clean_query"] == "summarize"
+    assert llm.calls == []
+
+
 def test_lookup_skips_llm():
     llm = FakeChat()
     plan = parse_query_text("NSE/FAOP/74180", llm)

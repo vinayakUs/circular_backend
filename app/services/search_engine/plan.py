@@ -16,8 +16,12 @@ from app.services.search_engine.textutil import content_tokens
 
 logger = logging.getLogger(__name__)
 
-# e.g. SEBI/HO/MRD/MRD-PoD-3/P/CIR/2026/123 or NSE/FAOP/74180 (prefix + 2 or more "/" segments)
-CIRCULAR_NO_RE = re.compile(r"\b[A-Z]{2,6}(?:/[A-Za-z0-9._\-]+){2,}")
+# SEBI references can contain numeric parentheses and PDF whitespace around slashes.
+_REFERENCE_SEGMENT = r"[\w-]+(?:\.[\w-]+|\(\d+\)[\w-]*)*"
+CIRCULAR_NO_RE = re.compile(
+    rf"\b(?i:SEBI|HO|CIR)(?:\s*/\s*{_REFERENCE_SEGMENT}){{2,}}"
+    r"|\b[A-Z]{2,6}(?:/[A-Za-z0-9._\-]+){2,}"
+)
 
 
 class QueryPlan(BaseModel):
@@ -83,7 +87,7 @@ def regex_precheck(q: str) -> dict[str, Any] | None:
     if not m:
         return None
     no = m.group(0)
-    issuer = ISSUER_ALIASES.get(no.split("/")[0].lower())
+    issuer = ISSUER_ALIASES.get(no.split("/")[0].strip().lower())
     raw = empty_raw()
     request = q[:m.start()] + " " + q[m.end():]
     request = re.sub(FILLER + r"|\b(find|lookup|look up|get|open|number|no)\b", " ", request, flags=re.I)
