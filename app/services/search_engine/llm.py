@@ -30,7 +30,8 @@ def build_models() -> Models:
             max_retries=1,
             temperature=0,
             api_key=Config.OPENAI_API_KEY,
-            base_url=Config.OPENAI_BASE_URL
+            base_url=Config.OPENAI_BASE_URL,
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
         )
 
     return Models(

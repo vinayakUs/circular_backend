@@ -24,6 +24,11 @@ def build_openai_like_llm(
         temperature=temperature,
         max_tokens=max_tokens,
         is_chat_model=True,
+        additional_kwargs={
+            "extra_body": {
+                "chat_template_kwargs": {"enable_thinking": False}
+            }
+        },
         max_retries=0,  # callers own retries
     )
 

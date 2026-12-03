@@ -1,12 +1,14 @@
 from utils.llm_providers.base import BaseLLMClient
 from utils.llm_providers.minmax_llm_client import MinmaxLLMClient
 from utils.llm_providers.nvidia_llm_client import NvidiaLLMClient
+from utils.llm_providers.openai_llm_client import OpenAILLMClient
 from utils.llm_providers.ollama_llm_client import OllamaLLMClient
 
-__all__ = ["BaseLLMClient", "MinmaxLLMClient", "NvidiaLLMClient", "OllamaLLMClient", "LLM_PROVIDERS"]
+__all__ = ["BaseLLMClient", "MinmaxLLMClient", "NvidiaLLMClient", "OpenAILLMClient", "OllamaLLMClient", "LLM_PROVIDERS"]
 
 LLM_PROVIDERS: dict[str, type[BaseLLMClient]] = {
     "nvidia": NvidiaLLMClient,
+    "openai": OpenAILLMClient,
     "minmax": MinmaxLLMClient,
     "ollama": OllamaLLMClient,
 }
