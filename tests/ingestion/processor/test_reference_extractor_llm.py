@@ -580,3 +580,28 @@ def test_numbered_sebi_master_fallback_and_lookup_failure(monkeypatch):
     processor.circular_repo.list_records.side_effect = RuntimeError("lookup unavailable")
     assert processor.run(source) is False
     processor.reference_repo.replace_references.assert_not_called()
+
+
+def test_dated_stock_exchanges_master_with_clause_keywords():
+    from datetime import date
+    from types import SimpleNamespace
+
+    issued = date(2024, 12, 30)
+    source = SimpleNamespace(id=0, issue_date=date(2026, 10, 20))
+    target = SimpleNamespace(id=1, issue_date=issued,
+                             title="Master Circular on Stock Exchanges & Clearing Corporations")
+    subject = "Stock Exchanges and Clearing Corporations"
+    for prefix, extra in [
+        ("Master circular for ", ["currency derivatives contracts", "underlying exposure", "Clause 5.3.2.3"]),
+        ("SEBI Master Circular for ", ["threshold limits", "unhedged positions in foreign exchange"]),
+    ]:
+        mention = MasterMention(title=prefix + subject, keywords=[subject, *extra, "Clause 5.3.3"],
+                                date=issued, evidence="cited passage")
+        assert resolve_master(mention, [target], source) == (target, "keywords")
+        second = SimpleNamespace(id=2, issue_date=issued, title=target.title + " (supplement)")
+        assert resolve_master(mention, [target, second], source) == (None, "ambiguous keywords")
+        assert resolve_master(mention, [], source) == (None, "no eligible SEBI_MASTER record dated 2024-12-30")
+
+    boilerplate = MasterMention(keywords=["requirements, terms and conditions"],
+                                date=issued, evidence="All other requirements, terms and conditions...")
+    assert resolve_master(boilerplate, [target], source)[0] is None
