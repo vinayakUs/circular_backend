@@ -1,15 +1,10 @@
 """
 LLM-first SEBI/NSE circular reference extractor.
 
-Two independent language-model passes:
-  1. Find explicitly printed circular identifiers with optional LLM quotes.
-  2. Verify IDs in source text and derive evidence directly from the PDF.
-  3. Classify what *this* circular does to each referenced circular.
-
-No regular expressions are used for extraction or classification. Every
-identifier must be present in the supplied PDF text. Empty extraction chunks
-are retried, and incomplete LLM batches fail instead of generating partial
-results. Default execution replaces outgoing reference edges transactionally;
+Numbered citations and unnumbered master citations are verified against PDF
+text before relationship classification. Master citations use a separate
+structured prompt and resolve against historical SEBI_MASTER records.
+Default execution replaces outgoing reference edges transactionally;
 --dry-run previews the result without writing to the database.
 """
 
@@ -31,6 +26,10 @@ from pydantic import BaseModel, Field
 from config import Config
 from db.postgres_client import get_postgres_client
 from ingestion.processor.base import BaseProcessor
+from ingestion.processor.master_circular_mentions import (
+    MASTER_INSTRUCTIONS, MASTER_LABEL, MasterExtraction, MasterMention, ground_master,
+    resolve_master,
+)
 from ingestion.repository.circular_repository import CircularRecord, CircularRepository
 from ingestion.repository.circular_reference_repository import (
     CircularReference,
@@ -82,16 +81,17 @@ class MentionClassification(BaseModel):
 
 @dataclass(frozen=True)
 class EvidenceReference:
-    circular_number: str
+    circular_number: str | None
     relationship_type: str
     evidence: str
+    master: MasterMention | None = None
 
 
 @dataclass(frozen=True)
 class _VerifiedMention:
-    circular_number: str
+    circular_number: str | None
     evidence: str
-    context: str
+    master: MasterMention | None = None
 
 
 EXTRACTION_INSTRUCTIONS = """
@@ -329,11 +329,9 @@ def _verify_mention(
     start, end = match
     # Evidence is always copied from the original source, not from the LLM.
     evidence = chunk[max(0, start - 200):min(len(chunk), end + 300)]
-    context = chunk[max(0, start - 250):min(len(chunk), end + 250)]
     return _VerifiedMention(
         circular_number=_display_identifier(raw),
         evidence=evidence,
-        context=context,
     ), None
 
 
@@ -354,6 +352,47 @@ def _require_complete_responses(responses: list[Any], expected: int, pass_name: 
         )
 
 
+def _extract_master_mentions(
+    chunks: list[str], current: str, llm_client: Any, model: str,
+) -> list[_VerifiedMention]:
+    pending = [chunk for chunk in chunks if MASTER_LABEL.search(chunk)]
+    verified: dict[str, _VerifiedMention] = {}
+    for attempt in range(MAX_EXTRACTION_ATTEMPTS):
+        if not pending:
+            break
+        retry_hint = (
+            "A previous quote or issue date could not be verified. Copy a continuous "
+            "passage exactly and check the date against it." if attempt else ""
+        )
+        prompts = [
+            f"{MASTER_INSTRUCTIONS}\n{retry_hint}\nCURRENT DOCUMENT: {current}\n"
+            f"<DOCUMENT_TEXT>\n{chunk}\n</DOCUMENT_TEXT>"
+            for chunk in pending
+        ]
+        responses = llm_client.create_completions_parallel(
+            prompts=prompts, model=model, response_model=MasterExtraction,
+            max_workers=min(4, len(prompts)),
+        )
+        _require_complete_responses(responses, len(prompts), "master extraction")
+        retry = []
+        for chunk, response in zip(pending, responses):
+            valid = True
+            for mention in response.mentions:
+                span = _evidence_span(chunk, mention.evidence)
+                grounded = ground_master(mention, chunk[slice(*span)]) if span else None
+                if grounded is None:
+                    valid = False
+                    continue
+                key = grounded.model_dump_json()
+                verified[key] = _VerifiedMention(None, grounded.evidence, grounded)
+            if not valid:
+                retry.append(chunk)
+        pending = retry
+    if pending:
+        raise RuntimeError("Master citation evidence could not be verified after retries")
+    return list(verified.values())
+
+
 def extract_reference_edges(
     text: str,
     *,
@@ -361,6 +400,7 @@ def extract_reference_edges(
     source_full_reference: str,
     llm_client: Any,
     model: str,
+    source_description: str = "",
 ) -> list[EvidenceReference]:
     """Two-pass, evidence-verified LLM extraction with no DB side effects."""
     chunks = chunk_text(text)
@@ -456,6 +496,10 @@ def extract_reference_edges(
         "chunks_without_verified_references=%d",
         len(verified), len(pending_indices),
     )
+    verified.extend(_extract_master_mentions(
+        chunks, f"{source_circular_number} | {source_full_reference} | {source_description}",
+        llm_client, model,
+    ))
     if not verified:
         return []
 
@@ -466,6 +510,8 @@ def extract_reference_edges(
             {
                 "mention_id": str(start + i),
                 "circular_number": m.circular_number,
+                **({"master": m.master.model_dump(mode="json", exclude={"evidence"})}
+                   if m.master else {}),
                 "verified_evidence": m.evidence,
                 "surrounding_context": get_relationship_context(text, m.evidence),
             }
@@ -500,17 +546,19 @@ def extract_reference_edges(
                 if decision.current_circular_is_actor else "references"
             )
             classified.append(
-                EvidenceReference(mention.circular_number, relationship, mention.evidence)
+                EvidenceReference(mention.circular_number, relationship, mention.evidence, mention.master)
             )
 
     # Generic citations do not overwrite a more specific, directly evidenced
     # action on the same target. Multiple distinct explicit actions can coexist.
     specific_keys = {
         _identifier_key(item.circular_number)
-        for item in classified if item.relationship_type != "references"
+        for item in classified if item.circular_number and item.relationship_type != "references"
     }
     unique_edges: dict[tuple[str, str], EvidenceReference] = {}
     for item in classified:
+        if item.circular_number is None:
+            continue
         key = _identifier_key(item.circular_number)
         if item.relationship_type == "references" and key in specific_keys:
             continue
@@ -519,7 +567,7 @@ def extract_reference_edges(
     return sorted(
         unique_edges.values(),
         key=lambda item: (_identifier_key(item.circular_number), item.relationship_type),
-    )
+    ) + [item for item in classified if item.master]
 
 
 class ReferenceExtractor(BaseProcessor):
@@ -557,38 +605,64 @@ class ReferenceExtractor(BaseProcessor):
             text,
             source_circular_number=record.circular_id,
             source_full_reference=record.full_reference,
+            source_description=f"{record.title} (issued {record.issue_date})",
             llm_client=llm,
             model=model,
         )
 
         resolved_ids: dict[str, UUID | None] = {}
-        references: list[CircularReference] = []
-        preview_rows: list[dict[str, str | None]] = []
+        master_records: list[CircularRecord] | None = None
+        unresolved = []
+        rows = {}
         for item in extracted:
-            key = _identifier_key(item.circular_number)
-            if key not in resolved_ids:
-                resolved_ids[key] = self._resolve_target(item.circular_number, record.source)
-            target_id = resolved_ids[key]
+            number = item.circular_number
+            details = {}
+            if item.master:
+                if master_records is None:
+                    master_records = self.circular_repo.list_records(source="SEBI_MASTER")
+                target, reason = resolve_master(item.master, master_records, record)
+                details = {"master": item.master.model_dump(mode="json"), "resolution": reason}
+                if target is None:
+                    if reason != "self-reference":
+                        unresolved.append(details)
+                    continue
+                number, target_id = target.circular_id, target.id
+            else:
+                if number is None:
+                    raise ValueError("Numbered citation is missing its identifier")
+                key = _identifier_key(number)
+                if key not in resolved_ids:
+                    resolved_ids[key] = self._resolve_target(number, record.source)
+                target_id = resolved_ids[key]
             if target_id == record.id:
                 continue
-            references.append(CircularReference(
-                relationship_type=item.relationship_type,
-                target_circular_number=item.circular_number,
-                target_circular_id=target_id,
-            ))
-            preview_rows.append({
-                "source_circular_id": str(record.id),
-                "target_circular_id": str(target_id) if target_id else None,
-                "target_circular_number": item.circular_number,
-                "relationship_type": item.relationship_type,
-                "evidence_for_review": item.evidence,
-            })
-            self.logger.info(
-                "Reference %s -> %s (%s), resolved=%s, evidence=%r",
-                record.circular_id, item.circular_number, item.relationship_type,
-                target_id is not None, item.evidence[:250],
-            )
 
+            # Merge aliases after resolution: a dated title and a printed number
+            # can refer to one master. Prefer the catalog number for that master.
+            identity = target_id or _identifier_key(number)
+            key = (identity, item.relationship_type)
+            if key not in rows or item.master:
+                rows[key] = {
+                    "source_circular_id": str(record.id),
+                    "target_circular_id": target_id,
+                    "target_circular_number": number,
+                    "relationship_type": item.relationship_type,
+                    "evidence_for_review": item.evidence,
+                    **details,
+                }
+
+        specific = {identity for identity, relation in rows if relation != "references"}
+        preview_rows = [
+            row for (identity, relation), row in rows.items()
+            if relation != "references" or identity not in specific
+        ]
+        references = [
+            CircularReference(
+                row["relationship_type"], row["target_circular_number"],
+                row["target_circular_id"],
+            )
+            for row in preview_rows
+        ]
         preview = {
             "mode": "DRY_RUN_NO_DB_WRITES" if self.dry_run else "WRITE_DB_REPLACE_REFERENCES",
             "target_table": "circular_references",
@@ -596,12 +670,13 @@ class ReferenceExtractor(BaseProcessor):
             "source_circular_id": str(record.id),
             "row_count": len(preview_rows),
             "would_insert": preview_rows,
+            "unresolved_master_mentions": unresolved,
         }
         if self.dry_run:
             print("\n=== CIRCULAR REFERENCE DB PREVIEW: NO INSERT / UPDATE / DELETE ===")
         else:
             print("\n=== CIRCULAR REFERENCE DB REPLACEMENT PLAN ===")
-        print(json.dumps(preview, indent=2, ensure_ascii=False))
+        print(json.dumps(preview, indent=2, ensure_ascii=False, default=str))
 
         if self.dry_run:
             self.logger.info(
@@ -616,7 +691,9 @@ class ReferenceExtractor(BaseProcessor):
                 "skipping replace_references() to preserve existing edges"
             )
 
-        count = self.reference_repo.replace_references(record.id, references)
+        count = self.reference_repo.replace_references(
+            record.id, references, protect_master_targets=bool(unresolved)
+        )
         self.logger.info(
             "Replaced %d reference edges for %s",
             count, record.circular_id,
@@ -647,6 +724,10 @@ class ReferenceExtractor(BaseProcessor):
             target = self.circular_repo.get_record_by_circular_id(
                 circular_number, source=issuer
             )
+            if target is None and issuer == "SEBI":
+                target = self.circular_repo.get_record_by_circular_id(
+                    circular_number, source="SEBI_MASTER"
+                )
             return target.id if target else None
         except Exception as exc:
             self.logger.warning(
