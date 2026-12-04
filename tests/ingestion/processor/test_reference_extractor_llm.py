@@ -8,6 +8,8 @@ from __future__ import annotations
 import pytest
 
 from ingestion.processor.reference_extractor import (
+    MasterExtraction,
+    MasterMention,
     MentionClassification,
     MentionExtraction,
     _evidence_span,
@@ -15,6 +17,8 @@ from ingestion.processor.reference_extractor import (
     chunk_text,
     extract_reference_edges,
     get_relationship_context,
+    ground_master,
+    resolve_master,
 )
 
 
@@ -432,8 +436,6 @@ def test_failed_reference_replace_marks_processing_failed(monkeypatch):
 
 
 def test_master_only_and_mixed_citations_use_same_classifier():
-    from ingestion.processor.master_circular_mentions import MasterExtraction
-
     quote = ("For Debenture Trustees, the Master\nCircular dated August 13, 2025 "
              "was issued.")
     for numbered in (False, True):
@@ -468,7 +470,6 @@ def test_resolved_master_merges_with_numbered_alias(monkeypatch, capsys):
     from unittest.mock import Mock
     from uuid import uuid4
 
-    from ingestion.processor.master_circular_mentions import MasterMention
     from ingestion.processor.reference_extractor import EvidenceReference
 
     master = MasterMention(keywords=["Debenture Trustees"], date=date(2025, 8, 13),
@@ -496,8 +497,6 @@ def test_master_resolution_precedence_dates_and_ambiguity():
     from datetime import date
     from types import SimpleNamespace
 
-    from ingestion.processor.master_circular_mentions import MasterMention, resolve_master
-
     def row(id_, title, year):
         return SimpleNamespace(id=id_, title=title, issue_date=date(year, 8, 13))
 
@@ -524,8 +523,6 @@ def test_master_resolution_precedence_dates_and_ambiguity():
 
 def test_master_verification_rejects_unsupported_clues_and_effective_date():
     from datetime import date
-
-    from ingestion.processor.master_circular_mentions import MasterMention, ground_master
 
     quote = ("For Debenture Trustees, the Master Circular dated August 13, 2025 "
              "is effective from September 1, 2025.")
@@ -563,7 +560,6 @@ def test_numbered_sebi_master_fallback_and_lookup_failure(monkeypatch):
     from unittest.mock import Mock
     from uuid import uuid4
 
-    from ingestion.processor.master_circular_mentions import MasterMention
     from ingestion.processor.reference_extractor import EvidenceReference, ReferenceExtractor
 
     processor = ReferenceExtractor(object())
