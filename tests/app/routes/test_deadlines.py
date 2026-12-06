@@ -314,7 +314,7 @@ class PersonaDeadlinesValidationTest(PersonaDeadlinesRouteTestCase):
         self.repository.get_deadlines.assert_not_called()
 
     def test_zero_limit_is_rejected(self) -> None:
-        resp = self.get_list("limit=0")
+        resp = self.get_list("from=2026-11-01&to=2026-11-30&limit=0")
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(
             resp.get_json()["error"], "limit must be an integer of at least 1"
@@ -322,7 +322,7 @@ class PersonaDeadlinesValidationTest(PersonaDeadlinesRouteTestCase):
         self.repository.get_deadlines.assert_not_called()
 
     def test_non_integer_limit_is_rejected(self) -> None:
-        resp = self.get_list("limit=many")
+        resp = self.get_list("from=2026-11-01&to=2026-11-30&limit=many")
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(
             resp.get_json()["error"], "limit and offset must be integers"
@@ -338,7 +338,7 @@ class PersonaDeadlinesValidationTest(PersonaDeadlinesRouteTestCase):
 class PersonaDeadlinesPaginationTest(PersonaDeadlinesRouteTestCase):
     def test_omitting_limit_means_no_pagination(self) -> None:
         self.configure_rows([make_row()])
-        resp = self.get_list()
+        resp = self.get_list("from=2026-11-01&to=2026-11-30")
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertIsNone(self.repo_kwargs()["limit"])
         # The persona slug still scopes the query.
@@ -346,31 +346,32 @@ class PersonaDeadlinesPaginationTest(PersonaDeadlinesRouteTestCase):
 
     def test_explicit_limit_opts_into_paging(self) -> None:
         self.configure_rows([], total=250)
-        resp = self.get_list("limit=25&offset=50")
+        resp = self.get_list("from=2026-11-01&to=2026-11-30&limit=25&offset=50")
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertEqual(self.repo_kwargs()["limit"], 25)
         self.assertEqual(self.repo_kwargs()["offset"], 50)
 
     def test_negative_offset_is_clamped_to_zero(self) -> None:
         self.configure_rows([])
-        resp = self.get_list("offset=-1")
+        resp = self.get_list("from=2026-11-01&to=2026-11-30&offset=-1")
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertEqual(self.repo_kwargs()["offset"], 0)
 
 
 class PersonaDeadlinesDateTest(PersonaDeadlinesRouteTestCase):
-    def test_omitted_dates_default_to_a_one_year_window(self) -> None:
-        # Documented window: the past 30 days plus the coming ~11 months —
-        # intentionally wider than /api/deadlines' next-60-days default.
-        # The two endpoints agree on `from` semantics ONLY when dates are
-        # explicit; bare calls may differ, so always pass dates when
-        # cross-endpoint consistency matters.
-        self.configure_rows([])
-        self.assertEqual(self.get_list().status_code, 200)
-        kwargs = self.repo_kwargs()
-        today = date.today()
-        self.assertEqual(kwargs["from_date"], today - timedelta(days=30))
-        self.assertEqual(kwargs["to_date"], today + timedelta(days=335))
+    def test_missing_or_invalid_dates_are_rejected(self) -> None:
+        for query, error in (
+            ("", "from and to are required (YYYY-MM-DD)"),
+            ("from=2026-01-01", "to is required (YYYY-MM-DD)"),
+            ("to=2026-01-01", "from is required (YYYY-MM-DD)"),
+            ("from=%20&to=2026-01-01", "from is required (YYYY-MM-DD)"),
+            ("from=20260101&to=2026-01-31", "from and to must be YYYY-MM-DD"),
+        ):
+            with self.subTest(query=query):
+                resp = self.get_list(query)
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual(resp.get_json()["error"], error)
+                self.repository.get_deadlines.assert_not_called()
 
     def test_explicit_dates_are_forwarded_parsed(self) -> None:
         self.configure_rows([])
@@ -384,7 +385,7 @@ class PersonaDeadlinesDateTest(PersonaDeadlinesRouteTestCase):
 class PersonaDeadlinesResponseTest(PersonaDeadlinesRouteTestCase):
     def test_envelope_includes_persona_slug(self) -> None:
         self.configure_rows([make_row()])
-        payload = self.get_list().get_json()
+        payload = self.get_list("from=2026-11-01&to=2026-11-30").get_json()
         self.assertEqual(
             set(payload),
             {"persona_slug", "items", "total", "limit", "offset"},
@@ -395,13 +396,13 @@ class PersonaDeadlinesResponseTest(PersonaDeadlinesRouteTestCase):
 
     def test_paged_envelope_echoes_limit_and_offset(self) -> None:
         self.configure_rows([make_row()], total=137)
-        payload = self.get_list("limit=10&offset=20").get_json()
+        payload = self.get_list("from=2026-11-01&to=2026-11-30&limit=10&offset=20").get_json()
         self.assertEqual(payload["limit"], 10)
         self.assertEqual(payload["offset"], 20)
         self.assertEqual(payload["total"], 137)
 
     def test_repo_value_error_is_a_400(self) -> None:
         self.repository.get_deadlines.side_effect = ValueError("boom")
-        resp = self.get_list()
+        resp = self.get_list("from=2026-11-01&to=2026-11-30")
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.get_json()["error"], "boom")

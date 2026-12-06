@@ -38,9 +38,9 @@ def register_routes(app) -> None:
     def get_persona_deadlines(slug):
         """Fetch action_item deadlines for a persona. Unpaginated by default.
 
-        Query params (all optional):
-            from:      ISO date YYYY-MM-DD (default: today - 30 days)
-            to:        ISO date YYYY-MM-DD (default: today + 335 days)
+        Query params (from and to required):
+            from:      inclusive start date, YYYY-MM-DD
+            to:        inclusive end date, YYYY-MM-DD
             exchange:  CSV (NSE,SEBI,...)
             limit:     int — OMIT (the default) to get every match in the
                        date range; set it to turn pagination on
@@ -57,22 +57,20 @@ def register_routes(app) -> None:
 
         # ── 2. Parse date range ────────────────────────────
         raw_from = request.args.get("from", "").strip()
-        if raw_from:
-            try:
-                d_from = date.fromisoformat(raw_from)
-            except ValueError:
-                return {"error": f"from must be YYYY-MM-DD, got {raw_from!r}"}, 400
-        else:
-            d_from = date.today() - timedelta(days=30)
-
         raw_to = request.args.get("to", "").strip()
-        if raw_to:
-            try:
-                d_to = date.fromisoformat(raw_to)
-            except ValueError:
-                return {"error": f"to must be YYYY-MM-DD, got {raw_to!r}"}, 400
-        else:
-            d_to = date.today() + timedelta(days=335)
+        if not raw_from and not raw_to:
+            return {"error": "from and to are required (YYYY-MM-DD)"}, 400
+        if not raw_from:
+            return {"error": "from is required (YYYY-MM-DD)"}, 400
+        if not raw_to:
+            return {"error": "to is required (YYYY-MM-DD)"}, 400
+        try:
+            d_from = date.fromisoformat(raw_from)
+            d_to = date.fromisoformat(raw_to)
+        except ValueError:
+            return {"error": "from and to must be YYYY-MM-DD"}, 400
+        if (d_from.isoformat(), d_to.isoformat()) != (raw_from, raw_to):
+            return {"error": "from and to must be YYYY-MM-DD"}, 400
 
         if d_to < d_from:
             return {"error": "to must be >= from"}, 400
