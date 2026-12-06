@@ -310,8 +310,8 @@ export class CircularsApiService {
     );
   }
 
-  getActionItems(circularId: string): Observable<{ action_items: ActionItem[]; limit: number; offset: number; total: number }> {
-    return this.http.get<{ action_items: ActionItem[]; limit: number; offset: number; total: number }>(
+  getActionItems(circularId: string): Observable<{ action_items: ActionItem[]; total: number }> {
+    return this.http.get<{ action_items: ActionItem[]; total: number }>(
       `${this.baseUrl}/api/action-items?circular_id=${circularId}`
     );
   }

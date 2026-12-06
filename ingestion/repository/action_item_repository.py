@@ -33,15 +33,6 @@ class ActionItemDTO(BaseModel):
         return v.isoformat() if v else None
 
 
-class ActionItemListResponseDTO(BaseModel):
-    """DTO for paginated action items list response."""
-
-    action_items: List[ActionItemDTO]
-    total: int
-    limit: int
-    offset: int
-
-
 class ActionItemRepository:
     """Repository for managing action items in the database."""
 
@@ -117,26 +108,15 @@ class ActionItemRepository:
     # READS
     # ──────────────────────────────────────────────────────────────────────
 
-    def get_action_items(
+    def get_action_items_for_circular(
         self,
-        circular_id: Optional[UUID] = None,
+        circular_id: UUID,
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
-        limit: int = 20,
-        offset: int = 0,
-    ) -> Tuple[List[ActionItemDTO], int]:
-        """Retrieve action items with optional filters. Returns (items, total).
-
-        Filters:
-            - circular_id: only items for this circular
-            - start_date / end_date: inclusive range on `deadline`
-        """
-        conditions: list[str] = []
-        params: list[Any] = []
-
-        if circular_id is not None:
-            conditions.append("circular_id = %s")
-            params.append(str(circular_id))
+    ) -> List[ActionItemDTO]:
+        """Return all matching items for one circular, newest first."""
+        conditions = ["circular_id = %s"]
+        params: list[Any] = [str(circular_id)]
         if start_date is not None:
             conditions.append("deadline >= %s")
             params.append(start_date)
@@ -144,26 +124,21 @@ class ActionItemRepository:
             conditions.append("deadline <= %s")
             params.append(end_date)
 
-        where_clause = " AND ".join(conditions) if conditions else "1=1"
+        where_clause = " AND ".join(conditions)
 
-        count_query = f"SELECT COUNT(*) FROM action_items WHERE {where_clause}"
         data_query = f"""
             SELECT id, circular_id, action_item, deadline, created_at, updated_at
             FROM   action_items
             WHERE  {where_clause}
-            ORDER BY created_at DESC
-            LIMIT  %s OFFSET %s
+            ORDER BY created_at DESC, id DESC
         """
 
         with self.db_pool.acquire() as conn:
             cursor = conn.cursor()
-            cursor.execute(count_query, tuple(params))
-            total = cursor.fetchone()[0]
-
-            cursor.execute(data_query, tuple(params) + (limit, offset))
+            cursor.execute(data_query, tuple(params))
             rows = cursor.fetchall()
 
-        items = [
+        return [
             ActionItemDTO(
                 id=row[0],
                 circular_id=row[1],
@@ -174,14 +149,6 @@ class ActionItemRepository:
             )
             for row in rows
         ]
-        return items, total
-
-    def get_action_items_for_circular(
-        self, circular_id: UUID,
-    ) -> List[ActionItemDTO]:
-        """Convenience: all action items for one circular, newest first."""
-        items, _ = self.get_action_items(circular_id=circular_id, limit=1000, offset=0)
-        return items
 
     # Used by both persona-scoped (slug provided) AND cross-persona
     # (slug=None) routes. When slug is None, the `circular_persona_matches`

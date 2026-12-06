@@ -1,11 +1,10 @@
 """
 Action items routes: list action items extracted from circulars.
 
-GET /api/action-items — paginated list with filters
+GET /api/action-items — all matching items for one circular
 """
 from __future__ import annotations
 
-import logging
 from datetime import date
 from uuid import UUID
 
@@ -20,20 +19,6 @@ from app.dto.action_item_dto import (
     EnrichedActionItemListResponseDTO,
 )
 from utils.relative_deadline import compute_relative_deadline
-
-logger = logging.getLogger(__name__)
-
-
-def _parse_int_arg(name: str, default: int) -> int:
-    """Parse an int query param. Empty/missing → default. Bad value → ValueError."""
-    raw = request.args.get(name, "").strip()
-    if not raw:
-        return default
-    try:
-        return int(raw)
-    except ValueError:
-        raise ValueError(f"{name} must be an integer, got {raw!r}")
-
 
 def _parse_date_arg(name: str) -> date | None:
     """Parse an ISO date query param. Empty/missing → None. Bad value → ValueError."""
@@ -50,37 +35,14 @@ def register_routes(app) -> None:
 
     @app.get("/api/action-items")
     def list_action_items():
-        """List action items with optional filters.
-
-        Query params (all optional):
-            circular_id: filter to one circular (UUID)
-            start_date:  ISO date (YYYY-MM-DD) — inclusive lower bound on deadline
-            end_date:    ISO date (YYYY-MM-DD) — inclusive upper bound on deadline
-            limit:       page size (default 20, max 200)
-            offset:      pagination offset (default 0)
-
-        Returns: {action_items: [...], total, limit, offset}
-        """
-        # ── Parse ints (handles "offset=" empty as 0) ──────────
+        """Return all items for one circular, optionally filtered by deadline."""
+        raw_id = request.args.get("circular_id", "").strip()
+        if not raw_id:
+            return {"error": "circular_id is required."}, 400
         try:
-            limit = _parse_int_arg("limit", default=20)
-            offset = _parse_int_arg("offset", default=0)
-        except ValueError as e:
-            return {"error": str(e)}, 400
-
-        if limit < 1 or limit > 200:
-            return {"error": "limit must be between 1 and 200."}, 400
-        if offset < 0:
-            return {"error": "offset must be >= 0."}, 400
-
-        # ── Parse UUID ─────────────────────────────────────────
-        raw_circular_id = request.args.get("circular_id", "").strip() or None
-        circular_id: UUID | None = None
-        if raw_circular_id:
-            try:
-                circular_id = UUID(raw_circular_id)
-            except ValueError:
-                return {"error": "Invalid circular_id format. Must be a UUID."}, 400
+            circular_id = UUID(raw_id)
+        except ValueError:
+            return {"error": "Invalid circular_id format. Must be a UUID."}, 400
 
         # ── Parse dates ────────────────────────────────────────
         try:
@@ -91,16 +53,7 @@ def register_routes(app) -> None:
 
         # ── Query ──────────────────────────────────────────────
         repo = ActionItemRepository(db_pool=get_postgres_client().get_pool())
-        try:
-            items, total = repo.get_action_items(
-                circular_id=circular_id,
-                start_date=start_date,
-                end_date=end_date,
-                limit=limit,
-                offset=offset,
-            )
-        except ValueError as e:
-            return {"error": str(e)}, 400
+        items = repo.get_action_items_for_circular(circular_id, start_date, end_date)
 
         # ── Enrich with relative-deadline fields (presentation layer) ──
         enriched = [
@@ -110,7 +63,5 @@ def register_routes(app) -> None:
 
         return EnrichedActionItemListResponseDTO(
             action_items=enriched,
-            total=total,
-            limit=limit,
-            offset=offset,
+            total=len(enriched),
         ).model_dump()
