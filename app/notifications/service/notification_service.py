@@ -161,7 +161,7 @@ class NotificationService:
     def supported_channels(self) -> list[str]:
         """Return the names of channels the composite knows about.
 
-        Used by /healthz and admin tooling. Returns a single-element list
+        Returns a single-element list
         with the class name if the channel isn't a Composite.
         """
         supported = getattr(self._channels, "supported_channels", None)
