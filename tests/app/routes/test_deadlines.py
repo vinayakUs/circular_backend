@@ -18,7 +18,7 @@ Run with:  pytest tests/app/routes/test_deadlines.py
 from __future__ import annotations
 
 import unittest
-from datetime import date, timedelta
+from datetime import date
 from unittest.mock import patch
 from uuid import UUID
 
@@ -77,6 +77,10 @@ class GlobalDeadlinesRouteTestCase(unittest.TestCase):
     def get_list(self, query: str = ""):
         return self.client.get(f"/api/deadlines{('?' + query) if query else ''}")
 
+    def get_range(self, query: str = ""):
+        dates = "from=2026-11-01&to=2026-11-30"
+        return self.get_list(f"{dates}&{query}" if query else dates)
+
     def repo_kwargs(self) -> dict:
         """What the route handed to ActionItemRepository.get_deadlines."""
         self.repository.get_deadlines.assert_called_once()
@@ -93,21 +97,21 @@ class GlobalDeadlinesRouteTestCase(unittest.TestCase):
 class GlobalDeadlinesPaginationTest(GlobalDeadlinesRouteTestCase):
     def test_omitting_limit_means_no_pagination(self) -> None:
         self.configure_rows([make_row()])
-        resp = self.get_list()
+        resp = self.get_range()
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertIsNone(self.repo_kwargs()["limit"])
         self.assertEqual(self.repo_kwargs()["offset"], 0)
 
     def test_explicit_limit_opts_into_paging(self) -> None:
         self.configure_rows([make_row()], total=250)
-        resp = self.get_list("limit=25&offset=50")
+        resp = self.get_range("limit=25&offset=50")
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertEqual(self.repo_kwargs()["limit"], 25)
         self.assertEqual(self.repo_kwargs()["offset"], 50)
 
     def test_zero_and_negative_limits_are_rejected(self) -> None:
         for query in ("limit=0", "limit=-3"):
-            resp = self.get_list(query)
+            resp = self.get_range(query)
             self.assertEqual(resp.status_code, 400)
             self.assertEqual(
                 resp.get_json()["error"],
@@ -116,7 +120,7 @@ class GlobalDeadlinesPaginationTest(GlobalDeadlinesRouteTestCase):
             self.repository.get_deadlines.assert_not_called()
 
     def test_non_integer_limit_is_rejected(self) -> None:
-        resp = self.get_list("limit=five")
+        resp = self.get_range("limit=five")
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(
             resp.get_json()["error"], "limit and offset must be integers"
@@ -127,19 +131,19 @@ class GlobalDeadlinesPaginationTest(GlobalDeadlinesRouteTestCase):
         # A bare offset shifts the unbounded window: rows after `offset`
         # are all returned, and no COUNT runs on the repo's behalf.
         self.configure_rows([make_row()])
-        resp = self.get_list("offset=10")
+        resp = self.get_range("offset=10")
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertIsNone(self.repo_kwargs()["limit"])
         self.assertEqual(self.repo_kwargs()["offset"], 10)
 
     def test_negative_offset_is_clamped_to_zero(self) -> None:
         self.configure_rows([])
-        resp = self.get_list("offset=-40")
+        resp = self.get_range("offset=-40")
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertEqual(self.repo_kwargs()["offset"], 0)
 
     def test_non_integer_offset_is_rejected(self) -> None:
-        resp = self.get_list("offset=2.5")
+        resp = self.get_range("offset=2.5")
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(
             resp.get_json()["error"], "limit and offset must be integers"
@@ -148,20 +152,24 @@ class GlobalDeadlinesPaginationTest(GlobalDeadlinesRouteTestCase):
 
     def test_blank_limit_and_offset_count_as_absent(self) -> None:
         self.configure_rows([])
-        resp = self.get_list("limit=&offset=")
+        resp = self.get_range("limit=&offset=")
         self.assertEqual(resp.status_code, 200, resp.get_json())
         self.assertIsNone(self.repo_kwargs()["limit"])
         self.assertEqual(self.repo_kwargs()["offset"], 0)
 
 
 class GlobalDeadlinesDateTest(GlobalDeadlinesRouteTestCase):
-    def test_omitted_dates_default_to_the_next_sixty_days(self) -> None:
-        self.configure_rows([])
-        self.assertEqual(self.get_list().status_code, 200)
-        kwargs = self.repo_kwargs()
-        today = date.today()
-        self.assertEqual(kwargs["from_date"], today)
-        self.assertEqual(kwargs["to_date"], today + timedelta(days=60))
+    def test_missing_dates_are_rejected(self) -> None:
+        for query, message in (
+            ("", "from and to are required (YYYY-MM-DD)"),
+            ("from=2026-01-01", "to is required (YYYY-MM-DD)"),
+            ("to=2026-01-31", "from is required (YYYY-MM-DD)"),
+        ):
+            with self.subTest(query=query):
+                response = self.get_list(query)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.get_json()["error"], message)
+                self.repository.get_deadlines.assert_not_called()
 
     def test_explicit_dates_are_forwarded_parsed(self) -> None:
         self.configure_rows([])
@@ -178,24 +186,24 @@ class GlobalDeadlinesDateTest(GlobalDeadlinesRouteTestCase):
         self.repository.get_deadlines.assert_not_called()
 
     def test_malformed_from_is_rejected(self) -> None:
-        resp = self.get_list("from=15-10-2026")
+        resp = self.get_list("from=15-10-2026&to=2026-11-30")
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(
-            resp.get_json()["error"], "from must be YYYY-MM-DD, got '15-10-2026'"
+            resp.get_json()["error"], "from and to must be YYYY-MM-DD"
         )
 
     def test_malformed_to_is_rejected(self) -> None:
-        resp = self.get_list("to=not-a-date")
+        resp = self.get_list("from=2026-11-01&to=not-a-date")
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(
-            resp.get_json()["error"], "to must be YYYY-MM-DD, got 'not-a-date'"
+            resp.get_json()["error"], "from and to must be YYYY-MM-DD"
         )
 
 
 class GlobalDeadlinesExchangeTest(GlobalDeadlinesRouteTestCase):
     def exchange_sent(self, query: str):
         self.configure_rows([])
-        resp = self.get_list(query)
+        resp = self.get_range(query)
         self.assertEqual(resp.status_code, 200, resp.get_json())
         return self.repo_kwargs()["exchange_csv"]
 
@@ -213,7 +221,7 @@ class GlobalDeadlinesResponseTest(GlobalDeadlinesRouteTestCase):
     def test_unpaginated_envelope_is_honest(self) -> None:
         rows = [make_row(), make_row(action_item="Second action")]
         self.configure_rows(rows)
-        payload = self.get_list().get_json()
+        payload = self.get_range().get_json()
         # No limit requested → echo null, and total == len(items): the list
         # IS the whole result set, so the UI can count it directly.
         self.assertEqual(
@@ -226,13 +234,13 @@ class GlobalDeadlinesResponseTest(GlobalDeadlinesRouteTestCase):
 
     def test_paged_envelope_echoes_limit_and_offset(self) -> None:
         self.configure_rows([make_row()], total=137)
-        payload = self.get_list("limit=10").get_json()
+        payload = self.get_range("limit=10").get_json()
         self.assertEqual(payload["limit"], 10)
         self.assertEqual(payload["total"], 137)
 
     def test_items_are_serialised(self) -> None:
         self.configure_rows([make_row()])
-        item = self.get_list().get_json()["items"][0]
+        item = self.get_range().get_json()["items"][0]
         self.assertEqual(item["id"], str(ITEM_ID))
         self.assertEqual(item["date"], "2026-11-12")
         self.assertEqual(item["title"], "Submit revised rights-issue timeline")
@@ -243,13 +251,13 @@ class GlobalDeadlinesResponseTest(GlobalDeadlinesRouteTestCase):
 
     def test_empty_result_is_an_empty_list_not_an_error(self) -> None:
         self.configure_rows([])
-        payload = self.get_list().get_json()
+        payload = self.get_range().get_json()
         self.assertEqual(payload["items"], [])
         self.assertEqual(payload["total"], 0)
 
     def test_repo_value_error_is_a_400(self) -> None:
         self.repository.get_deadlines.side_effect = ValueError("boom")
-        resp = self.get_list()
+        resp = self.get_range()
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.get_json()["error"], "boom")
 

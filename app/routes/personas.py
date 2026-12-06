@@ -19,6 +19,7 @@ from app.dto.circular_dto import (
     SignatoryDTO,
 )
 from app.services.personas import get_personas
+from app.routes._helpers import parse_deadline_dates
 from db.postgres_client import get_postgres_client
 from ingestion.repository.action_item_repository import ActionItemRepository
 from ingestion.repository.circular_repository import CircularRepository
@@ -55,25 +56,12 @@ def register_routes(app) -> None:
         if not persona:
             return {"error": f"Unknown persona: '{slug}'"}, 404
 
-        # ── 2. Parse date range ────────────────────────────
-        raw_from = request.args.get("from", "").strip()
-        raw_to = request.args.get("to", "").strip()
-        if not raw_from and not raw_to:
-            return {"error": "from and to are required (YYYY-MM-DD)"}, 400
-        if not raw_from:
-            return {"error": "from is required (YYYY-MM-DD)"}, 400
-        if not raw_to:
-            return {"error": "to is required (YYYY-MM-DD)"}, 400
         try:
-            d_from = date.fromisoformat(raw_from)
-            d_to = date.fromisoformat(raw_to)
-        except ValueError:
-            return {"error": "from and to must be YYYY-MM-DD"}, 400
-        if (d_from.isoformat(), d_to.isoformat()) != (raw_from, raw_to):
-            return {"error": "from and to must be YYYY-MM-DD"}, 400
-
-        if d_to < d_from:
-            return {"error": "to must be >= from"}, 400
+            d_from, d_to = parse_deadline_dates(
+                request.args.get("from", ""), request.args.get("to", "")
+            )
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
 
         # ── 3. Parse filters + pagination ──────────────────
         # Normalize CSVs: strip whitespace, normalize case

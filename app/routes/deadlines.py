@@ -9,11 +9,11 @@ can use one parser for both.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
 import logging
 
 from flask import request
 
+from app.routes._helpers import parse_deadline_dates
 from db.postgres_client import get_postgres_client
 from ingestion.repository.action_item_repository import ActionItemRepository
 
@@ -26,9 +26,9 @@ def register_routes(app) -> None:
     def list_global_deadlines():
         """Fetch action_item deadlines across all personas. Unpaginated by default.
 
-        Query params (all optional):
-            from:      ISO date YYYY-MM-DD (default: today)
-            to:        ISO date YYYY-MM-DD (default: from + 60 days)
+        Query params (from and to required):
+            from:      inclusive start date, YYYY-MM-DD
+            to:        inclusive end date, YYYY-MM-DD
             exchange:  CSV (NSE,BSE,MCX,SEBI,MSE,NSDL,CDSL,...)
             limit:     int — OMIT (the default) to get every match in the
                        date range; set it to turn pagination on
@@ -38,27 +38,12 @@ def register_routes(app) -> None:
             `limit` echoes the requested page size, or null when none was
             requested; without pagination `total` is simply len(items).
         """
-        # ── 1. Parse date range (defaults: today → today+60d) ───
-        raw_from = request.args.get("from", "").strip()
-        if raw_from:
-            try:
-                d_from = date.fromisoformat(raw_from)
-            except ValueError:
-                return {"error": f"from must be YYYY-MM-DD, got {raw_from!r}"}, 400
-        else:
-            d_from = date.today()
-
-        raw_to = request.args.get("to", "").strip()
-        if raw_to:
-            try:
-                d_to = date.fromisoformat(raw_to)
-            except ValueError:
-                return {"error": f"to must be YYYY-MM-DD, got {raw_to!r}"}, 400
-        else:
-            d_to = d_from + timedelta(days=60)
-
-        if d_to < d_from:
-            return {"error": "to must be >= from"}, 400
+        try:
+            d_from, d_to = parse_deadline_dates(
+                request.args.get("from", ""), request.args.get("to", "")
+            )
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
 
         # ── 2. Normalize CSV filter (UPPER exchange) ─
         exchange_csv = (

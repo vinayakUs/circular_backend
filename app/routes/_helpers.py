@@ -42,6 +42,26 @@ def serialize_circular_asset(asset: Any) -> dict[str, Any]:
     }
 
 
+def parse_deadline_dates(raw_from: str, raw_to: str) -> tuple[date, date]:
+    raw_from, raw_to = raw_from.strip(), raw_to.strip()
+    if not raw_from and not raw_to:
+        raise ValueError("from and to are required (YYYY-MM-DD)")
+    if not raw_from:
+        raise ValueError("from is required (YYYY-MM-DD)")
+    if not raw_to:
+        raise ValueError("to is required (YYYY-MM-DD)")
+    try:
+        start = date.fromisoformat(raw_from)
+        end = date.fromisoformat(raw_to)
+    except ValueError as exc:
+        raise ValueError("from and to must be YYYY-MM-DD") from exc
+    if (start.isoformat(), end.isoformat()) != (raw_from, raw_to):
+        raise ValueError("from and to must be YYYY-MM-DD")
+    if end < start:
+        raise ValueError("to must be >= from")
+    return start, end
+
+
 def _parse_iso_date(
     raw: Optional[str], field_name: str
 ) -> Optional[date] | tuple[dict, int]:
