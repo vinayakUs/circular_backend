@@ -44,20 +44,9 @@ class CommentsService:
     def create_comment(
         self, expert_id: UUID, user_db_id: UUID, text: str
     ) -> dict:
-        """Insert comment + fan out @mentions in a single transaction.
+        """Save the comment and enqueue mention notifications in one transaction.
 
-        NOTE (M5): if mention parsing or resolution raises mid-loop, the
-        psycopg2 transaction is aborted and conn.commit() raises
-        InFailedSqlTransaction. The comment INSERT is rolled back along
-        with the failing mention work. The caller sees a 500 and the
-        user must retry. The original docstring claimed the comment was
-        still saved — that was incorrect; this docstring matches the
-        actual behavior. M5 fix deferred.
-
-        Soft-delete defense: enforced at the @require_auth layer
-        (see app/auth/ldap_auth.py). The decorator verifies
-        users.is_deleted for every protected route, so this service
-        does not need its own check.
+        A database error that aborts the transaction also rolls back the comment.
         """
         with self.repository.db_pool.acquire() as conn:
             cur = conn.cursor()

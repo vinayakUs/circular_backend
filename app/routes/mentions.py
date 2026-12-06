@@ -1,7 +1,4 @@
-"""
-Mention routes: the search endpoint used by the @mention picker in the
-comment textarea.
-"""
+"""Search users and departments for the mention picker."""
 from __future__ import annotations
 
 from flask import request
@@ -16,15 +13,9 @@ def register_routes(app) -> None:
     @app.get("/api/mentions/search")
     @require_auth
     def search_mention_targets():
-        """Fuzzy search across users + departments for the @mention picker.
+        """Match user IDs and department names case-insensitively.
 
-        Query params:
-          q       — required, ≥1 char; matches case-insensitively on user_id
-                    or department name. Empty q returns the first N items
-                    (so the popup has something to show on a fresh '@').
-          limit   — optional, default 8 per group.
-
-        Response: { users: [...], departments: [...] }
+        An empty query lists the first results. Each group defaults to eight results.
         """
         q = (request.args.get("q") or "").strip()
         try:

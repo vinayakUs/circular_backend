@@ -1,8 +1,4 @@
-"""MfaChallengeRepository — ABC + dataclass for the mfa_challenges table.
-
-Mirrors the pattern used by the captcha repository (ABC + dataclass in
-one file; Postgres impl in a sibling file).
-"""
+"""Persistence interface and records for MFA challenges."""
 from __future__ import annotations
 
 import enum
@@ -63,15 +59,10 @@ class MfaChallengeRepository(ABC):
         candidate_hash: str,
         max_attempts: int,
     ) -> ConsumeResult:
-        """ATOMIC compare-and-swap.
+        """Verify and update the challenge atomically.
 
-        Two concurrent verify calls cannot both win — the UPDATE acquires
-        a row-level lock. Returns one of:
-          MATCH     code matched; challenge consumed
-          MISMATCH  wrong code; attempts incremented (still under max)
-          LOCKED    attempts hit max; challenge now consumed
-          EXPIRED   challenge past expires_at (or missing)
-          CONSUMED  challenge was already consumed
+        A match consumes the challenge. A mismatch increments the attempt count
+        and consumes the challenge once the limit is reached.
         """
         ...
 

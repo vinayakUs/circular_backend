@@ -6,6 +6,7 @@ every repository. No create_app() (so the RAG warmup never runs) and no
 database.
 
 Covers:
+  * POST /api/auth/mfa/verify — issue a session after successful verification
   * GET  /api/auth/session   — validate, refresh, reject
   * POST /api/auth/logout    — revoke, CSRF, idempotency
   * require_auth             — cookie auth + CSRF on unsafe methods
@@ -18,7 +19,9 @@ from __future__ import annotations
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from http.cookies import SimpleCookie
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import jwt
 from flask import Flask, g
@@ -180,6 +183,58 @@ class AuthSessionRouteTestCase(unittest.TestCase):
 
     def _set_cookie_headers(self, response):
         return response.headers.getlist("Set-Cookie")
+
+
+class MfaVerifyEndpointTestCase(AuthSessionRouteTestCase):
+
+    def test_success_issues_session_and_sets_all_auth_cookies(self):
+        pending_id = uuid.uuid4()
+        pending_token_service = Mock()
+        pending_token_service.verify.return_value = SimpleNamespace(
+            user_db_id=USER_DB_ID, token_id=pending_id
+        )
+        challenge_service = Mock()
+        challenge_service.verify.return_value = SimpleNamespace(success=True)
+
+        with (
+            patch(
+                "app.auth.mfa.make_services.get_mfa_services",
+                return_value=(challenge_service, pending_token_service),
+            ),
+            patch.object(auth.LDAPAuth, "create_token", return_value="mfa-access-token") as mint_access,
+            patch.object(self.svc, "issue", wraps=self.svc.issue) as issue_refresh,
+        ):
+            response = self.client.post(
+                "/api/auth/mfa/verify",
+                json={"mfa_token": "pending-token", "otp": "123456"},
+                headers={"User-Agent": "mfa-test"},
+                environ_overrides={"REMOTE_ADDR": "192.0.2.10"},
+            )
+
+        pending_token_service.verify.assert_called_once_with("pending-token")
+        challenge_service.verify.assert_called_once_with(user_db_id=USER_DB_ID, code="123456")
+        pending_token_service.consume.assert_called_once_with(pending_id)
+        mint_access.assert_called_once_with(USERNAME, str(USER_DB_ID))
+        issue_refresh.assert_called_once_with(
+            user_db_id=USER_DB_ID, issued_ip="192.0.2.10", issued_user_agent="mfa-test"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        body = response.get_json()
+        self.assertIs(body["authenticated"], True)
+        self.assertIs(body["refreshed"], True)
+        self.assertEqual(body["user"]["username"], USERNAME)
+        self.assertEqual(body["user"]["user_db_id"], str(USER_DB_ID))
+        self.assertEqual(datetime.fromisoformat(body["access_expires_at"]).tzinfo, timezone.utc)
+
+        cookies = SimpleCookie()
+        for header in self._set_cookie_headers(response):
+            cookies.load(header)
+        self.assertEqual(set(cookies), {ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, CSRF_TOKEN_COOKIE})
+        self.assertEqual(cookies[ACCESS_TOKEN_COOKIE].value, "mfa-access-token")
+        self.assertTrue(cookies[REFRESH_TOKEN_COOKIE].value)
+        self.assertEqual(cookies[CSRF_TOKEN_COOKIE].value, body["csrf_token"])
 
 
 class SessionEndpointTestCase(AuthSessionRouteTestCase):

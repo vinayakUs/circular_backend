@@ -1,7 +1,1 @@
-"""Notification subsystem.
-
-Public API (consumed by future MFA, password reset, suspicious-login
-alerts, etc.):
-    service = get_notification_service()
-    result = service.send(NotificationRequest(...))
-"""
+"""Render notifications, deliver them through a channel, and record the result."""

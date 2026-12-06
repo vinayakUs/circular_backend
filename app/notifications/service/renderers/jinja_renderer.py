@@ -1,20 +1,4 @@
-"""JinjaTemplateRenderer — concrete TemplateRenderer that uses Jinja2.
-
-Template dispatch by file extension:
-    .txt  → render as plain text only (SMS, text-only emails)
-    .html → render as HTML, derive plain text via html2text for multipart fallback
-
-Templates live in the templates/ sub-package, loaded once and cached
-in memory. Each call to render() reuses the cached compiled Template
-object — only the variable substitution is redone.
-
-Exception translation:
-    jinja2.TemplateNotFound    → TemplateNotFound
-    jinja2.TemplateError       → TemplateRenderError
-
-Failures here happen before any SMTP or HTTP call — render is pure,
-side-effect-free. The orchestrator (NotificationService) catches these.
-"""
+"""Render notifications from cached Jinja templates."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -33,11 +17,7 @@ from app.notifications.service.renderers.base import (
 
 
 class JinjaTemplateRenderer(TemplateRenderer):
-    """Renders Jinja2 templates from a directory on disk.
-
-    Args:
-        template_dir: directory containing the .html and .txt template files.
-    """
+    """Load and cache templates from a local directory."""
 
     def __init__(self, template_dir: Path) -> None:
         self._env = Environment(
@@ -57,17 +37,10 @@ class JinjaTemplateRenderer(TemplateRenderer):
         template_name: str,
         variables: Mapping[str, Any],
     ) -> RenderedPayload:
-        """Render a Jinja2 template by name.
+        """Render .txt as plain text or .html as HTML with a plain-text fallback.
 
-        Dispatch by extension:
-            .txt → plain text only → RenderedPayload(body_text=...)
-            .html → HTML + auto-derived plain text → RenderedPayload(
-                body_text=..., body_html=...)
-
-        Raises:
-            TemplateNotFound: if the template file does not exist.
-            TemplateRenderError: if the file extension is unsupported or
-                variable substitution fails.
+        Raise TemplateNotFound for a missing file or TemplateRenderError
+        for an unsupported extension or a rendering failure.
         """
         try:
             template = self._load(template_name)

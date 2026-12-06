@@ -1,11 +1,4 @@
-"""Double-submit CSRF protection.
-
-Once auth lives in cookies, any page on the internet can make the browser
-POST to the API with those cookies attached. SameSite=Strict blocks that in
-Chrome/Firefox/Edge but not in every browser, so the double-submit check is
-the independent layer: the csrf_token cookie is readable by JS precisely so
-the client can echo it back in X-CSRF-Token, and both values must agree.
-"""
+"""Validate the CSRF token echoed from the readable cookie into X-CSRF-Token."""
 from __future__ import annotations
 
 import secrets

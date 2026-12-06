@@ -1,8 +1,4 @@
-"""
-Immediate fan-out for source subscriptions — one outbox job per circular
-per subscribed user (never a digest). Delivery is the outbox worker's job;
-this module only snapshots the email into notification_outbox.
-"""
+"""Queue one notification per new circular for each subscriber to its source."""
 from __future__ import annotations
 
 import logging
@@ -38,9 +34,7 @@ def _build_subject(source: str | None, full_reference: str) -> str:
 
 
 def _summary_params(record: Any, summary_repo: Any) -> tuple[str | None, bool]:
-    """(summary_html, summary_pending) — missing/empty/failed summaries count
-    as pending once SUMMARY_GRACE_PERIOD_HOURS has passed since the circular
-    landed (same rules as the circular notification emails)."""
+    """Render the summary as HTML, or mark it pending when unavailable."""
     grace_expired = (
         datetime.now(timezone.utc) - record.created_at
     ).total_seconds() / 3600.0 >= Config.SUMMARY_GRACE_PERIOD_HOURS
@@ -88,8 +82,6 @@ def run_source_circulars(ctx: "Ctx", now: datetime) -> int:
             "applicable_to_nse": bool(record.applicable_to_nse),
             "summary_html": summary_html,
             "summary_pending": bool(summary_pending),
-            # Subject lives in params — the outbox table has no subject
-            # column; the worker reads params["subject"].
             "subject": _build_subject(record.source, record.full_reference),
         }
 

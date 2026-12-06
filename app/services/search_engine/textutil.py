@@ -1,11 +1,19 @@
-"""Small text helpers shared by retrieval and quality checks (stdlib only)."""
+"""Text helpers shared by search planning, retrieval, and answer generation."""
 from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
+from typing import Any
 
 STOP = set("a an the of for in on at to and or is are was what which show all me list latest circular circulars about from with by".split())
 SYNONYMS = {"f&o": "futures and options", "fno": "futures and options", "mf": "mutual fund"}
+
+
+def message_text(message: Any) -> str:
+    content = message.content
+    if isinstance(content, str):
+        return content
+    return "".join(block.get("text", "") for block in content if isinstance(block, dict))
 
 
 def norm(t: str | None) -> str:

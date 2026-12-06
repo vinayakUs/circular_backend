@@ -53,11 +53,6 @@ Rules:
 CITE_RE = re.compile(r"\[([^\[\]]{2,80})\]")
 
 
-def message_text(msg: Any) -> str:
-    c = msg.content
-    return c if isinstance(c, str) else "".join(b.get("text", "") for b in c if isinstance(b, dict))
-
-
 def src_row(row: dict[str, Any], n: int) -> dict[str, Any]:
     return {"n": n, "circular_id": row["circular_id"], "source": row["source"], "circular_no": row["full_reference"],
             "date": row["issue_date"], "title": row["title"], "url": row.get("pdf_url") or row.get("url")}

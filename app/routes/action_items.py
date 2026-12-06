@@ -1,8 +1,4 @@
-"""
-Action items routes: list action items extracted from circulars.
-
-GET /api/action-items — all matching items for one circular
-"""
+"""List action items extracted from a circular."""
 from __future__ import annotations
 
 from datetime import date
@@ -44,18 +40,15 @@ def register_routes(app) -> None:
         except ValueError:
             return {"error": "Invalid circular_id format. Must be a UUID."}, 400
 
-        # ── Parse dates ────────────────────────────────────────
         try:
             start_date = _parse_date_arg("start_date")
             end_date = _parse_date_arg("end_date")
         except ValueError as e:
             return {"error": str(e)}, 400
 
-        # ── Query ──────────────────────────────────────────────
         repo = ActionItemRepository(db_pool=get_postgres_client().get_pool())
         items = repo.get_action_items_for_circular(circular_id, start_date, end_date)
 
-        # ── Enrich with relative-deadline fields (presentation layer) ──
         enriched = [
             EnrichedActionItemDTO.from_repository(item, *compute_relative_deadline(item.deadline))
             for item in items

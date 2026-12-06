@@ -1,25 +1,4 @@
-"""SplitterEmailChannel — delivers email via the org's notification splitter.
-
-POSTs to the v3 endpoint with multipart/form-data. The splitter is the
-production email gateway; SmtpEmailChannel (direct smtplib) is for dev/
-fallback.
-
-Per the splitter docs (v3):
-    Method:   POST
-    Headers:  Content-Type: multipart/form-data; boundary=...
-              Authorization: <token>
-    Form fields:
-        from             (mandatory, string)   sender email
-        to               (mandatory, list)     recipient(s)
-        subject          (mandatory, string)
-        html             (mandatory, string)
-        appName          (mandatory, string)   APP-PNEUMONIC
-    Response (200):
-        { statusCode, message, data: { transactionID, submittedTime } }
-
-Every transport failure maps to a stable error_code string so callers
-can branch on the failure mode without parsing free-text.
-"""
+"""Deliver email through the v3 notification splitter's multipart endpoint."""
 from __future__ import annotations
 
 import json
@@ -46,15 +25,7 @@ EMAIL_REGEX = re.compile(
 
 
 class SplitterEmailChannel(NotificationChannel):
-    """Delivers rendered payloads as email via the org's notification splitter.
-
-    Args:
-        endpoint:        Full URL of the v3 send endpoint.
-        auth_token:      Value for the Authorization header.
-        app_name:        APP-PNEUMONIC registered with the splitter.
-        from_email:      Default sender email (request.from_email overrides if set).
-        timeout_seconds: HTTP timeout per request.
-    """
+    """Send rendered email through the configured splitter and app name."""
 
     def __init__(
         self,
@@ -81,38 +52,28 @@ class SplitterEmailChannel(NotificationChannel):
     ) -> DeliveryResult:
         started = datetime.now(timezone.utc)
         subject = request.subject or rendered.subject
-        # Splitter expects HTML. Fall back to text wrapped in <pre> if no html.
+        # Wrap plain text in <pre> for the HTML-only splitter.
         html_body = rendered.body_html or f"<pre>{rendered.body_text}</pre>"
 
-        # Splitter v3 requires multipart/form-data (per the v3 API docs).
-        # requests.post(url, data=dict) defaults to application/x-www-form-urlencoded,
-        # which the splitter accepts on intake but does not deliver — it returns a
-        # transactionID but the email never lands. curl works because -F forces
-        # multipart. To match curl on the wire, build a list of
-        # (field_name, (None, value)) tuples and pass via files=; the (None, value)
-        # shape signals a regular form field (not a file upload) and requests sets
-        # Content-Type: multipart/form-data with a generated boundary.
+        # Splitter v3 requires multipart for delivery. URL-encoded requests can
+        # return a transaction ID without sending the email.
+        # With files=, a (None, value) tuple sends a regular form field.
         multipart_payload: list[tuple[str, tuple[None, str]]] = [
             ("from",            (None, self._from_email)),
             ("subject",         (None, subject)),
             ("html",            (None, html_body, "text/html; charset=utf-8")),
             ("appName",         (None, self._app_name)),
         ]
-        # v3 expects 'to' as a list — repeat the field once per recipient so the
-        # splitter parses them as a true list (form-encoded collapses to ambiguous).
+        # Repeat the "to" field so the splitter parses a recipient list.
         multipart_payload += [("to", (None, r)) for r in request.recipients]
         if request.cc:
             multipart_payload += [("cc", (None, r)) for r in request.cc]
         if request.bcc:
             multipart_payload += [("bcc", (None, r)) for r in request.bcc]
-        # If the caller set correlation_id, include it for splitter-side tracing.
-        # if request.correlation_id:
-        #     multipart_payload.append(("transactionId", (None, request.correlation_id)))
 
         headers = {
             "Authorization": self._auth_token,
-            # files= triggers requests to set Content-Type: multipart/form-data
-            # with a generated boundary. Do not override it manually.
+            # requests sets Content-Type with the generated multipart boundary.
         }
 
         try:
@@ -138,7 +99,6 @@ class SplitterEmailChannel(NotificationChannel):
             )
             return self._fail(request, started, "splitter_unknown", type(e).__name__)
 
-        # Classify by HTTP status.
         if not (200 <= response.status_code < 300):
             return self._fail(
                 request,
@@ -147,7 +107,6 @@ class SplitterEmailChannel(NotificationChannel):
                 response.text[:500] if response.text else "(empty body)",
             )
 
-        # Parse JSON for transactionID.
         try:
             body = response.json()
         except (json.JSONDecodeError, ValueError) as e:
@@ -155,14 +114,13 @@ class SplitterEmailChannel(NotificationChannel):
                 request, started, "splitter_bad_response", f"JSON parse: {e}"
             )
 
-        # v3 returns { statusCode, message, data: { transactionID, ... } }
         transaction_id = None
         if isinstance(body, dict):
             data = body.get("data") or {}
             if isinstance(data, dict):
                 transaction_id = data.get("transactionID") or data.get("transactionId")
 
-        # statusCode field in body is informational; if it's not 200, surface it.
+        # Report a delivery failure if the body carries an error status.
         if isinstance(body, dict):
             inner_code = body.get("statusCode")
             if inner_code is not None and inner_code != 200:
@@ -202,4 +160,3 @@ class SplitterEmailChannel(NotificationChannel):
             delivered_at=ended,
             latency_ms=latency_ms,
         )
- 

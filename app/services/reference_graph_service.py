@@ -1,24 +1,4 @@
-"""
-Reference Graph Service
-======================
-
-Builds the complete reachable reference graph for a circular.
-
-Returns a flat `nodes + links` shape suitable for graph visualization
-libraries (d3, react-flow, vis.js). Walks both outgoing and incoming
-edges from the requested circular — no depth cap, cycle-safe.
-
-Returned shape (dict):
-    {
-      "root":    {...}                          # the requested circular
-      "nodes":   [{id, label, title, exchange, department, issue_date, depth, is_root, unresolved?}]
-      "links":   [{source, target, target_label?, label}]    # label = relationship_type
-      "stats":   {total_nodes, total_links, resolved_nodes, unresolved_nodes, max_depth, cycles_truncated}
-                # cycles_truncated: 1 if depth cap broke a real cycle, else 0
-    }
-
-Returns None when `root_id` does not exist.
-"""
+"""Build cycle-safe graphs of circular references in both directions."""
 from __future__ import annotations
 
 from datetime import date
@@ -36,30 +16,21 @@ class ReferenceGraphService:
         self.reference_repo = CircularReferenceRepository(db_pool=db_pool)
         self.logger = __import__("logging").getLogger(__name__)
 
-    # ─────────────────────────────────────────────────────────────────────────
-    # PUBLIC API
-    # ─────────────────────────────────────────────────────────────────────────
-
     def get_reference_graph(self, root_id: UUID) -> dict | None:
         """Build the full reachable graph for `root_id`. Returns None if missing."""
-        # 1. Verify root exists
         root = self.circular_repo.get_record_by_id(root_id)
         if root is None:
             return None
 
-        # 2. BFS to closed neighborhood (cycle-safe, bidirectional closure)
         visited_ids, unresolved_edges, max_depth, cycles_truncated = \
             self.reference_repo.get_neighborhood(root_id)
 
-        # 3. Batch-fetch metadata for all visited resolved nodes
         records = self.circular_repo.get_records_by_ids(visited_ids)
         by_id: dict[UUID, Any] = {r.id: r for r in records}
 
-        # 4. Compute BFS depth per node (smallest of any direction)
         depth_map = self._build_depth_map(root_id, visited_ids)
         root_id_str = str(root_id)
 
-        # 5. Build node list (resolved + unresolved stubs)
         nodes: list[dict] = []
         for record in records:
             nodes.append({
@@ -75,12 +46,7 @@ class ReferenceGraphService:
                 "unresolved": False,
             })
 
-        # Collapse unresolved stubs by `target_circular_number`. One missing
-        # circular is typically cited by many visited sources; emitting one
-        # node per edge row inflated `total_nodes` into the thousands while
-        # the client silently deduped by label at render time. We also cap
-        # at 100 stubs, ordered by citation count, so the long tail of
-        # one-off mentions doesn't drown out the meaningful ones.
+        # Group unresolved references by circular number and keep the 100 most cited.
         stub_depths: dict[str, int] = {}
         stub_counts: dict[str, int] = {}
         for stub in unresolved_edges:
@@ -104,7 +70,6 @@ class ReferenceGraphService:
                 "unresolved": True,
             })
 
-        # 6. Build link list (resolved + unresolved)
         resolved_edges = self.reference_repo.get_edges_for_visited(visited_ids)
         links: list[dict] = [
             {
@@ -114,7 +79,7 @@ class ReferenceGraphService:
             }
             for e in resolved_edges
         ]
-        # Only emit unresolved links whose target stub survived the cap.
+        # Include unresolved links only for the retained nodes.
         kept_stub_labels = {label for label, _ in ranked_stubs}
         for ue in unresolved_edges:
             if ue["target_circular_number"] not in kept_stub_labels:
@@ -126,10 +91,7 @@ class ReferenceGraphService:
                 "label": ue["relationship_type"],
             })
 
-        # 7. Assemble
-        # max_depth covers the full output — both resolved and stub nodes —
-        # so the UI can render the graph extent correctly even when the
-        # recursive CTE saw no resolved neighbors (e.g. all edges unresolved).
+        # Include unresolved nodes when sizing the graph for the UI.
         observed_max_depth = max(
             [max_depth]
             + [n["depth"] for n in nodes],
@@ -150,29 +112,13 @@ class ReferenceGraphService:
             },
         }
 
-    # ─────────────────────────────────────────────────────────────────────────
-    # HELPERS
-    # ─────────────────────────────────────────────────────────────────────────
-
     def _build_depth_map(
         self, root_id: UUID, visited_ids: list[UUID],
     ) -> dict[UUID, int]:
-        """Assign each visited UUID a BFS depth relative to root.
-
-        Runs BFS in BOTH directions over the visited subgraph — forward
-        (outgoing) and backward (incoming) — and takes the minimum depth
-        for each node. This way, nodes reachable only via incoming edges
-        (sources pointing at root) get a sensible positive depth instead of
-        being collapsed to 0.
-
-        Acceptable because visited sets are bounded (typically tens to
-        hundreds of nodes).
-        """
+        """Use the shorter of the incoming and outgoing breadth-first paths from the root."""
         edges = self.reference_repo.get_edges_for_visited(visited_ids)
 
-        # Forward adjacency: source → targets
         fwd_adj: dict[UUID, set[UUID]] = {}
-        # Backward adjacency: target → sources
         bwd_adj: dict[UUID, set[UUID]] = {}
         for e in edges:
             fwd_adj.setdefault(e["source_circular_id"], set()).add(e["target_circular_id"])
@@ -203,7 +149,7 @@ class ReferenceGraphService:
     def _infer_stub_depth(
         self, source_id: UUID, depth_map: dict[UUID, int],
     ) -> int:
-        """Depth of an unresolved stub = depth of its source + 1, clamped to 0."""
+        """Place the unresolved node one level beyond its source, whose depth defaults to zero."""
         return depth_map.get(source_id, 0) + 1
 
     def _serialize_root(self, record: Any) -> dict:

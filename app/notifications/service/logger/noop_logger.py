@@ -1,12 +1,4 @@
-"""NoopNotificationLogger — a NotificationLogger that does nothing.
-
-Used when audit/recovery isn't wired up yet (Phase 6 deferred). The
-service still has a logger field, the pipeline still calls it, but no
-DB writes happen.
-
-Swappable for NotificationLogAuditLogger later — just change one
-line in make_service.py.
-"""
+"""Notification logger for callers that discard delivery audit records."""
 from __future__ import annotations
 
 from typing import Any, Mapping
@@ -27,5 +19,5 @@ class NoopNotificationLogger(NotificationLogger):
         subject: str | None = None,
         variables: Mapping[str, Any] | None = None,
     ) -> None:
-        """Drop the result on the floor."""
+        """Discard the delivery result."""
         return None

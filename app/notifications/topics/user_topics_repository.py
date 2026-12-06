@@ -1,11 +1,4 @@
-"""
-User topics: CRUD for the user_topics table.
-
-Methods are user-scoped — every read and write takes user_id so one user
-can never touch another's topics. `create()` returns None on a duplicate
-topic name (ON CONFLICT DO NOTHING, race-free); `update()` is partial —
-only the fields passed are changed.
-"""
+"""Store notification topics with user-scoped reads and writes."""
 from __future__ import annotations
 
 import json
@@ -30,12 +23,7 @@ class UserTopic:
 
 
 class UserTopicRepository:
-    """Persistence layer for the user_topics table.
-
-    db_pool may be None at construction time — lazy-loaded from the
-    singleton postgres client on first use (matches
-    NotificationOutboxRepository).
-    """
+    """Use the shared PostgreSQL pool unless a pool is supplied."""
 
     def __init__(self, db_pool: Any = None):
         self.logger = logging.getLogger(__name__)

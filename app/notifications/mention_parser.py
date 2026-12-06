@@ -1,24 +1,13 @@
-"""
-Parse @mentions out of comment text. Pure function — no DB.
+"""Parse user and department mentions in comments.
 
-Syntax:
-    @alice                       → ('user', 'alice')
-    @alice@gmail.com             → ('user', 'alice@gmail.com')   (LDAP email-style uid)
-    @dep:compliance              → ('department', 'compliance')
-
-A mention requires:
-  - a leading `@`
-  - not immediately preceded by a word char or another `@` (so plain email
-    addresses inside prose don't trigger)
+User mentions use @alice or @alice@example.com. Department mentions use
+@dep:compliance. An immediately preceding word character or @ blocks a match.
 """
 from __future__ import annotations
 
 import re
 
-# (?<![\w@])   negative lookbehind: no word-char or '@' directly before the @
-# @             the trigger
-# ((?:dep:)?)   optional 'dep:' prefix  (group 1)
-# ([A-Za-z0-9_.\-@]+)   bare identifier, may itself contain '@' for email-style uids
+# The lookbehind prevents matching the @ inside an ordinary email address.
 _MENTION_RE = re.compile(r"(?<![\w@])@((?:dep:)?)([A-Za-z0-9_.\-@]+)")
 
 

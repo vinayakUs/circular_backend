@@ -1,9 +1,4 @@
-"""Persona config loader. Validates config/personas.json at startup.
-
-Each persona describes a role (Compliance Officer, Trading Desk, etc.) and the
-filters that select the circulars relevant to that role — a list of (source,
-departments, categories) tuples plus keywords.
-"""
+"""Load and validate the persona filters in config/personas.json."""
 from __future__ import annotations
 
 import json
@@ -44,7 +39,6 @@ class Persona(BaseModel):
         return v
 
 
-# ─── Cached load ─────────────────────────────────────────────────────────
 _cached: Optional[List[Persona]] = None
 _cached_mtime: Optional[float] = None
 
@@ -74,10 +68,3 @@ def get_personas() -> List[Persona]:
         _cached = new_list
         _cached_mtime = mtime
     return _cached
-
-
-def reset_cache() -> None:
-    """Force the next get_personas() call to re-read the file. For tests."""
-    global _cached, _cached_mtime
-    _cached = None
-    _cached_mtime = None

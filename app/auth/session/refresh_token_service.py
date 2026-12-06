@@ -1,10 +1,4 @@
-"""Refresh-token rotation chain.
-
-One token is issued at login with a fresh ``family_id``. Every refresh
-consumes the presented row and mints a successor into the same family.
-Presenting an already-consumed token means a copy leaked, so the whole
-family is revoked — see ``rotate()``.
-"""
+"""Issue, rotate, and revoke refresh tokens by session family."""
 from __future__ import annotations
 
 import hashlib
@@ -29,17 +23,11 @@ class RefreshTokenError(Exception):
 
 
 class RefreshTokenInvalidError(RefreshTokenError):
-    """Token unknown, expired, or lost a concurrent-rotation race.
-
-    Nothing is revoked and no security event is logged — this is the
-    ordinary "session over, log in again" path.
-    """
+    """The token is unknown, expired, or was consumed concurrently."""
 
 
 class RefreshTokenReuseError(RefreshTokenError):
-    """A consumed token was presented again: the token leaked. The entire
-    family has ALREADY been revoked by the time this is raised.
-    """
+    """The token was reused and its family was revoked."""
 
 
 class RefreshTokenService:
@@ -54,7 +42,6 @@ class RefreshTokenService:
         self._ttl = ttl_seconds
         self._grace = reuse_grace_seconds
 
-    # ── Issuance ────────────────────────────────────────────────
     def issue(
         self,
         *,
@@ -70,7 +57,6 @@ class RefreshTokenService:
             issued_user_agent=issued_user_agent,
         )
 
-    # ── Rotation ────────────────────────────────────────────────
     def rotate(
         self,
         *,
@@ -78,12 +64,10 @@ class RefreshTokenService:
         issued_ip: str | None,
         issued_user_agent: str | None,
     ) -> tuple[str, RefreshToken]:
-        """Consume the presented token and mint its successor.
+        """Rotate a refresh token within its session family.
 
-        Raises RefreshTokenInvalidError when the token is unknown, expired,
-        or was consumed by a concurrent rotation first (nothing revoked);
-        RefreshTokenReuseError when an already-consumed token comes back
-        outside the grace window (the whole family is revoked first).
+        Invalid tokens raise RefreshTokenInvalidError. Reuse outside the grace
+        window revokes the family and raises RefreshTokenReuseError.
         """
         if not plaintext_token:
             raise RefreshTokenInvalidError("empty refresh token")
@@ -93,9 +77,7 @@ class RefreshTokenService:
             raise RefreshTokenInvalidError("unknown refresh token")
 
         if record.consumed:
-            # Our own second tab racing us (benign) or a leaked copy (not).
-            # The age of the consumption separates them; fail closed if
-            # consumed_at is somehow missing.
+            # The grace window accommodates concurrent browser requests.
             if self._within_grace(record.consumed_at):
                 logger.info("Refresh replay within grace for user=%s family=%s", record.user_db_id, record.family_id)
                 return self._mint(
@@ -112,11 +94,7 @@ class RefreshTokenService:
         if record.expires_at <= datetime.now(timezone.utc):
             raise RefreshTokenInvalidError("refresh token expired")
 
-        # Atomic flip. If this returns False a concurrent request consumed
-        # the token first. Do NOT mint: the loser's client still holds a
-        # dead token, and minting here would branch the family and let the
-        # user's own next request look like a replay. Its retry lands in
-        # the grace branch above.
+        # Require this request to consume the token before minting its successor.
         if not self._repo.consume(record.id):
             raise RefreshTokenInvalidError("refresh token consumed concurrently")
 
@@ -127,14 +105,8 @@ class RefreshTokenService:
             issued_user_agent=issued_user_agent,
         )
 
-    # ── Revocation ──────────────────────────────────────────────
     def revoke(self, plaintext_token: str | None) -> bool:
-        """Kill the family of the presented token.
-
-        Purges rather than marks consumed, so a logged-out token stops
-        existing instead of lingering inside the reuse grace window where
-        it would still be honoured. False only if the token was unknown.
-        """
+        """Purge the presented token's family. Return whether the token was found."""
         if not plaintext_token:
             return False
         record = self._repo.get_by_hash(self._hash(plaintext_token))
@@ -150,7 +122,6 @@ class RefreshTokenService:
         logger.info("Revoked %s refresh token(s) across all families for user=%s", revoked, user_db_id)
         return revoked
 
-    # ── Internals ───────────────────────────────────────────────
     def _mint(
         self,
         *,

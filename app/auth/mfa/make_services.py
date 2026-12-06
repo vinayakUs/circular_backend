@@ -1,12 +1,4 @@
-"""MFA composition root.
-
-The ONLY file that imports concrete MFA classes. Builds and wires:
-  - SecureRandomOtpGenerator + HmacSha256OtpHasher
-  - PostgresMfaChallengeRepository + PostgresMfaPendingTokenRepository
-  - MfaChallengeService + MfaPendingTokenService
-
-Uses the existing notification subsystem via get_notification_service().
-"""
+"""Build and cache the MFA challenge and pending-token services."""
 from __future__ import annotations
 
 import logging

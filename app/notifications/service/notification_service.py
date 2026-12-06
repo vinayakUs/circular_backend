@@ -1,13 +1,4 @@
-"""NotificationService — orchestrates validate → render → dispatch → log.
-
-Depends ONLY on the three ABCs. Concrete implementations (SMTP channel,
-Jinja renderer, audit logger, etc.) are wired by the composition root
-(make_service.py), not here.
-
-This separation is what lets us build and verify the orchestration
-logic with fake channels/renderers/loggers before any transport code
-exists.
-"""
+"""Coordinate rendering, sending, and auditing notifications."""
 
 from __future__ import annotations
 
@@ -33,19 +24,9 @@ logger = logging.getLogger(__name__)
 
 
 class NotificationService:
-    """Orchestrates a 4-step pipeline for delivering a notification.
+    """Validate a request, render its template, and dispatch the payload.
 
-    Pipeline (each step may produce a failure result; the pipeline
-    short-circuits on the first failure):
-
-        1. VALIDATE   — does any registered channel support this recipient?
-        2. RENDER     — render the template (renderer MAY raise; we catch)
-        3. DISPATCH   — hand the rendered payload to the channel
-                        (channel MUST NOT raise; returns DeliveryResult)
-        4. LOG        — record the outcome (logger MUST NOT raise; we catch)
-
-    Step 4 is best-effort. A logger failure MUST NOT cause a delivery
-    result to be lost — the caller already has the result in hand.
+    Record delivery outcomes on a best-effort basis.
     """
 
     def __init__(
@@ -69,12 +50,9 @@ class NotificationService:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     def send(self, request: NotificationRequest) -> DeliveryResult:
-        """Run the 4-step pipeline for one request. ALWAYS returns a result."""
+        """Process a notification request and return its delivery result."""
         started = self._clock()
 
-        # ── Step 1: VALIDATE ──────────────────────────────────────────
-        # composite.supports() returns True iff any child supports.
-        # For multi-recipient requests, every recipient must be supported.
         unsupported = [
             r for r in request.recipients
             if not self._channels.supports(r)
@@ -89,8 +67,7 @@ class NotificationService:
                 started=started,
             )
 
-        # Email channels require a subject. SMS doesn't (body-only).
-        # Checked here so we fail fast without rendering or contacting the wire.
+        # Validate the email subject before rendering or sending.
         if self._channel_requires_subject(request.channel) and not request.subject:
             return self._fail(
                 request,
@@ -102,7 +79,6 @@ class NotificationService:
                 started=started,
             )
 
-        # ── Step 2: RENDER ────────────────────────────────────────────
         renderer = self._renderers["default"]
         try:
             rendered = renderer.render(request.template_name, request.variables)
@@ -120,14 +96,10 @@ class NotificationService:
                 error_detail=str(e) or "Template rendering failed",
                 started=started,
             )
-        # ── Step 3: DISPATCH ──────────────────────────────────────────
-        # Channel ABC contract: NEVER raises, ALWAYS returns DeliveryResult.
-        # The channel may return ok() or fail() — both shapes are valid.
+
         channel_result = self._channels.send(request, rendered)
 
-        # Stamp our orchestration timing onto whatever the channel returned.
-        # Channel may have set placeholder timing; we override with our own
-        # clock-based measurements so latency is consistent across steps.
+        # Measure latency across validation, rendering, and delivery.
         ended = self._clock()
         latency_ms = int((ended - started).total_seconds() * 1000)
         result = dataclasses.replace(
@@ -135,7 +107,7 @@ class NotificationService:
             delivered_at=ended,
             latency_ms=latency_ms,
         )
-        # ── Step 4: LOG (best-effort, never fails the pipeline) ───────
+
         try:
             self._notification_logger.record(
                 result,
@@ -145,9 +117,7 @@ class NotificationService:
                 variables=request.variables,
             )
         except Exception:
-            # Swallow + log. The result is already in the caller's hands;
-            # failing the whole send because the audit table is unreachable
-            # is worse than losing one audit row.
+            # Preserve the delivery result if the audit write fails.
             logger.warning(
                 "notification logger failed; "
                 "delivery result was success=%s error=%s",
@@ -159,18 +129,13 @@ class NotificationService:
         return result
 
     def supported_channels(self) -> list[str]:
-        """Return the names of channels the composite knows about.
-
-        Returns a single-element list
-        with the class name if the channel isn't a Composite.
-        """
+        """Return the registered channel names, or the class name for a single channel."""
         supported = getattr(self._channels, "supported_channels", None)
         if callable(supported):
             return list(supported())
         return [type(self._channels).__name__]
 
-    # Channel-name conventions: any name ending in "_email" requires a
-    # subject. SMS channels ("splitter_sms") are body-only and don't.
+    # Registered email channels end in "_email".
     _EMAIL_CHANNEL_SUFFIX = "_email"
 
     def _channel_requires_subject(self, channel_name: str) -> bool:

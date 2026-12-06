@@ -1,11 +1,4 @@
-"""
-Topic matching for digest fan-out — one topic in, the circulars it matches out.
-
-Backed by Elasticsearch: a topic's keywords become one search over circular
-full text (chunk_text + title), filtered by source and issue date. Matching
-against the PDF body is the whole point of routing this through ES instead
-of a Python substring check on titles.
-"""
+"""Match topics against circular titles and PDF text in Elasticsearch."""
 from __future__ import annotations
 
 import logging
@@ -38,8 +31,7 @@ class MatchedCircular:
 
 
 class TopicMatcher:
-    """One concrete class — a Protocol with one implementation is ceremony.
-    The seam is this method: immediate alerts reuse it later unchanged."""
+    """Return matching circulars filtered by source and issue date."""
 
     def __init__(self, es_client: Any, circular_repo: Any):
         self._es = es_client
@@ -70,9 +62,7 @@ class TopicMatcher:
         if not out:
             return out
 
-        # A hit can sit in ES while its circulars row never recorded indexing
-        # (crash between bulk write and mark_es_indexed). Only circulars the
-        # DB confirms — es_indexed_at NOT NULL — reach an alert.
+        # Alert only on hits whose indexing was confirmed in PostgreSQL.
         indexed = self._circular_repo.filter_indexed_ids([c.id for c in out if c.id])
         kept = [c for c in out if c.id in indexed]
         if len(kept) != len(out):

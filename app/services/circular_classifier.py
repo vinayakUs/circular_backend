@@ -1,16 +1,6 @@
-"""Circular → personas classifier.
+"""Classify circulars by persona using case-insensitive source and department matches.
 
-Pure logic — takes a `CircularRef` and returns the list of persona slugs
-it belongs in, based on the configured `config/personas.json` filters.
-
-Match rule:
-    - circular.source == filter.source (case-insensitive)
-    - circular.department EQUALS one of filter.departments
-      (case-insensitive, no substring)
-
-Empty filter.departments = "match anything for this source".
-
-This is pure (no DB, no HTTP), so it's trivial to test in isolation.
+An empty department filter matches every department for the source.
 """
 from __future__ import annotations
 

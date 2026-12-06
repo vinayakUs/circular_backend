@@ -1,8 +1,4 @@
-"""
-Expert routes: CRUD on expert tasks attached to a circular, plus comments
-on those tasks, plus the open/closed status flip, plus the
-"experts by department" filter for the home screen.
-"""
+"""Manage circular expert tasks, department assignments, and comments."""
 from __future__ import annotations
 
 from datetime import date
@@ -25,13 +21,7 @@ def register_routes(app) -> None:
     @app.get("/api/circulars/<uuid:record_id>/experts")
     @require_auth
     def get_circular_experts(record_id: UUID):
-        """List all expert tasks attached to a circular.
-
-        Returns ``{"experts": [...]}``. An empty list is a valid response —
-        the endpoint does not distinguish between "circular not found" and
-        "circular exists with no experts", matching the frontend's empty
-        state behavior.
-        """
+        """List tasks for a circular. A missing circular returns an empty list."""
         try:
             db_client = get_postgres_client()
             service = ExpertService(db_pool=db_client.get_pool())
@@ -49,13 +39,7 @@ def register_routes(app) -> None:
     @app.get("/api/circulars/<uuid:record_id>/experts/<uuid:expert_id>/comments")
     @require_auth
     def get_expert_comments(record_id: UUID, expert_id: UUID):
-        """List all comments for an expert.
-
-        Returns ``{"comments": [...]}``. An empty list is a valid response —
-        the endpoint does not distinguish between "expert not found" and
-        "expert exists with no comments", matching the frontend's empty
-        state behavior.
-        """
+        """List comments for an expert task. A missing task returns an empty list."""
         try:
             service = CommentsService()
             comments = service.get_comments(expert_id)
@@ -68,23 +52,12 @@ def register_routes(app) -> None:
 
         return {"comments": comments}
     
-    # ── "Experts by department" filter for the home screen ────────
     @app.get("/api/experts/by-department")
     @require_auth
     def get_experts_by_department() -> tuple[dict[str, Any], int] | dict[str, Any]:
-        """List experts with optional filters.
+        """List tasks with optional department, source, status, date, and circular number filters.
 
-        Query params (all optional):
-            department_id   — UUID
-            source          — str
-            status          — "open" | "closed"
-            from_date       — YYYY-MM-DD
-            to_date         — YYYY-MM-DD
-            full_circular_no — str
-            page            — int (default 1)
-            page_size       — int (default 25, max 200)
-
-        Returns ``{"experts": {...}, "filters_applied": {...}}``.
+        Pagination defaults to page 1 and 25 tasks per page, with a maximum of 200.
         """
 
         raw_dept_id = request.args.get("department_id", "").strip() or None
@@ -112,10 +85,10 @@ def register_routes(app) -> None:
 
         from_date_value: Optional[date] = _parse_iso_date(raw_from_date, "from_date")
         if isinstance(from_date_value, tuple):
-            return from_date_value  # 400 error
+            return from_date_value
         to_date_value: Optional[date] = _parse_iso_date(raw_to_date, "to_date")
         if isinstance(to_date_value, tuple):
-            return to_date_value  # 400 error
+            return to_date_value
 
         try:
             db_client = get_postgres_client()
@@ -149,14 +122,7 @@ def register_routes(app) -> None:
     @app.post("/api/circulars/<uuid:record_id>/experts/<uuid:expert_id>/comments")
     @require_auth
     def create_expert_comment(record_id: UUID, expert_id: UUID) -> tuple[dict, int]:
-        """Create a comment on an expert task.
-
-        Body: ``{"text": "..."}`` — required, non-empty after strip,
-        max 5000 chars.
-
-        Returns ``{"comment": {...}}`` with 201 on success. Returns 400
-        if the text is missing/empty or exceeds the length cap.
-        """
+        """Add a comment with up to 5,000 characters after trimming whitespace."""
         body = request.get_json() or {}
         text = body.get("text", "").strip()
         if not text:
@@ -179,13 +145,7 @@ def register_routes(app) -> None:
     @app.patch("/api/circulars/<uuid:record_id>/experts/<uuid:expert_id>/status")
     @require_auth
     def update_expert_status(record_id: UUID, expert_id: UUID) -> tuple[dict, int]:
-        """Open or close an expert task.
-
-        Body: ``{"status": "open" | "closed"}`` — required.
-
-        Returns ``{"success": True}`` on update, 404 if the expert id
-        does not exist, 400 if the status value is invalid.
-        """
+        """Set the task status to open or closed."""
 
         body = request.get_json() or {}
         status = body.get("status", "").strip()
@@ -211,38 +171,10 @@ def register_routes(app) -> None:
             }, 404
         return {"success": True}
 
-    # ── RESTful CRUD on a single expert ──────────────────────────
-    # These four endpoints replace the old snapshot/diff
-    # `save_circular_experts` POST. Each user action in the UI
-    # (add one expert, edit one expert, delete one expert, move an
-    # expert to different departments) maps to exactly one of these
-    # calls — no original_ids diff, no bundling, one transaction per
-    # operation.
-
     @app.post("/api/circulars/<uuid:record_id>/experts")
     @require_auth
     def create_expert(record_id: UUID) -> tuple[dict, int]:
-        """Add one expert task to a circular.
-
-        Request body:
-            title       (str)         — required, non-empty after strip.
-            text        (str)         — optional, defaults to "".
-            dept_ids    (list[UUID])   — required, must be non-empty. New
-                                        experts without at least one
-                                        department are rejected to avoid
-                                        orphan rows.
-            highlights  (list[dict] | JSON string) — optional.
-
-        Returns:
-            ``201 {"expert": {...}}`` on success, with the new expert id,
-            circular_id, title, text, dept_ids, highlights, and the
-            initial ``status: "open"``.
-
-            ``400`` on validation failure (missing title, missing
-            dept_ids, malformed UUID in dept_ids).
-
-            ``500`` on database failure.
-        """
+        """Add an open task with a title and at least one department."""
         body = request.get_json() or {}
         title = body.get("title", "").strip()
         text = body.get("text", "").strip()
@@ -299,26 +231,7 @@ def register_routes(app) -> None:
     @app.put("/api/circulars/<uuid:record_id>/experts/<uuid:expert_id>")
     @require_auth
     def update_expert(record_id: UUID, expert_id: UUID) -> tuple[dict, int]:
-        """Update one expert's content fields (title, text, highlights).
-
-        Departments are managed separately via
-        ``PUT /api/circulars/<id>/experts/<expert_id>/departments`` — they
-        are not part of this payload.
-
-        Request body:
-            title       (str)          — required, non-empty after strip.
-            text        (str)          — optional, defaults to "".
-            highlights  (list[dict] | JSON string) — optional.
-
-        Returns:
-            ``200 {"success": true}`` on update.
-
-            ``400`` if title is missing.
-
-            ``404`` if the expert id does not exist.
-
-            ``500`` on database failure.
-        """
+        """Update the task's title, text, and highlights. Use the departments endpoint for assignments."""
         body = request.get_json() or {}
         title = body.get("title", "").strip()
         text = body.get("text", "").strip()
@@ -349,18 +262,7 @@ def register_routes(app) -> None:
     @app.delete("/api/circulars/<uuid:record_id>/experts/<uuid:expert_id>")
     @require_auth
     def delete_expert(record_id: UUID, expert_id: UUID) -> tuple[dict, int]:
-        """Hard-delete one expert task.
-
-        CASCADE wipes the corresponding ``expert_departments_mapping``
-        rows, so department linkage is cleaned up automatically.
-
-        Returns:
-            ``200 {"success": true}`` on delete.
-
-            ``404`` if the expert id does not exist.
-
-            ``500`` on database failure.
-        """
+        """Delete the task and its department assignments through the database cascade."""
         try:
             db_client = get_postgres_client()
             service = ExpertService(db_pool=db_client.get_pool())
@@ -383,26 +285,7 @@ def register_routes(app) -> None:
     @app.put("/api/circulars/<uuid:record_id>/experts/<uuid:expert_id>/departments")
     @require_auth
     def set_expert_departments(record_id: UUID, expert_id: UUID) -> tuple[dict, int]:
-        """Replace the department assignments for one expert.
-
-        All previous ``expert_departments_mapping`` rows for this expert
-        are deleted, then the new list is inserted in their place. This
-        is a wholesale replace — partial overlap is not preserved.
-
-        Request body:
-            dept_ids (list[UUID]) — required. Empty list is valid and
-                                    clears all department assignments.
-
-        Returns:
-            ``200 {"success": true}`` on update.
-
-            ``400`` if dept_ids is missing, not a list, or contains
-            malformed UUIDs.
-
-            ``404`` if the expert id does not exist.
-
-            ``500`` on database failure.
-        """
+        """Replace all department assignments. An empty list clears them."""
         body = request.get_json() or {}
         raw_dept_ids = body.get("dept_ids", [])
         if not isinstance(raw_dept_ids, list):

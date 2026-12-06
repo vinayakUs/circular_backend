@@ -18,17 +18,12 @@ class Principal:
 
     username: str
     user_db_id: str
-    # True when the signature is good but exp has passed. The token is dead
-    # for API calls but still proves the cookie was not forged, which is
-    # what lets the caller choose between "refresh this" and "log them out".
+    # A verified but expired token can reach the session refresh flow.
     expired: bool = False
 
 
 def resolve_principal() -> Principal | None:
-    """Return the caller, or None if there is no usable identity — no
-    cookie, unparseable cookie, bad signature, missing claims, or a
-    soft-deleted/unknown user.
-    """
+    """Resolve the access cookie to an active user and report whether the token expired."""
     token = get_access_token()
     if not token:
         return None
@@ -42,9 +37,7 @@ def resolve_principal() -> Principal | None:
     if not username or not user_db_id:
         return None
 
-    # M1 soft-delete defense. get_by_uuid already filters is_deleted=FALSE,
-    # so None here means deleted or unknown. One DB query per protected
-    # request.
+    # get_by_uuid filters out soft-deleted users.
     from db.postgres_client import get_postgres_client
     from ingestion.repository.users_repository import UsersRepository
 

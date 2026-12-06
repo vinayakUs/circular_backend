@@ -1,13 +1,12 @@
-"""
-Auth routes: login, current user lookup, persona selection, captcha, and the root health check.
-"""
+"""Routes for login, MFA, sessions, persona selection, and CAPTCHA."""
 from __future__ import annotations
 
 import base64
 import logging
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from flask import g, jsonify, make_response, request
+from flask import Response, g, jsonify, make_response, request
 import psycopg2
 
 from app.auth.session.cookie import clear_auth_cookies, get_csrf_cookie, get_refresh_token, set_auth_cookies
@@ -24,12 +23,6 @@ from ingestion.repository.properties_repository import PropertiesRepository
 from ingestion.repository.users_repository import UsersRepository
 
 logger = logging.getLogger(__name__)
-
-
-def _access_expires_at_iso() -> str:
-    from datetime import datetime, timedelta, timezone
-    expiry = datetime.now(timezone.utc) + timedelta(minutes=Config.JWT_EXPIRATION_MINUTES)
-    return expiry.isoformat()
 
 
 def _user_payload(username: str) -> dict:
@@ -70,36 +63,36 @@ def _user_payload(username: str) -> dict:
 
 
 def _anonymous_response():
-    """401 + wipe the auth cookies."""
+    """Return a 401 response and clear the session cookies."""
     resp = make_response(jsonify({"error": "Not authenticated"}), 401)
     resp.headers["Cache-Control"] = "no-store"
     return clear_auth_cookies(resp)
 
 
-def _session_body(username: str, *, refreshed: bool, csrf_token: str) -> dict:
-    return {
+def _session_response(username: str, *, refreshed: bool, csrf_token: str) -> Response:
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=Config.JWT_EXPIRATION_MINUTES)
+    response = jsonify({
         "authenticated": True,
         "refreshed": refreshed,
-        "access_expires_at": _access_expires_at_iso(),
+        "access_expires_at": expiry.isoformat(),
         "csrf_token": csrf_token,
         "user": _user_payload(username),
-    }
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
-def _issue_session(user):
-    """Mint the token triple and attach it to a response. Each call starts
-    a new rotation family, so separate logins are independent chains.
-    """
-    access_token = LDAPAuth().create_token(user.user_id, str(user.id))
-    refresh_plaintext, _record = get_refresh_token_service().issue(
-        user_db_id=user.id,
-        issued_ip=request.remote_addr,
-        issued_user_agent=request.headers.get("User-Agent", ""),
-    )
+def _session_response_with_cookies(
+    username: str, *, access_token: str, refresh_token: str
+) -> Response:
     csrf_token = CsrfTokenService().issue()
-    resp = make_response(jsonify(_session_body(user.user_id, refreshed=True, csrf_token=csrf_token)), 200)
-    resp.headers["Cache-Control"] = "no-store"
-    return set_auth_cookies(resp, access_token=access_token, refresh_token=refresh_plaintext, csrf_token=csrf_token)
+    response = _session_response(username, refreshed=True, csrf_token=csrf_token)
+    return set_auth_cookies(
+        response,
+        access_token=access_token,
+        refresh_token=refresh_token,
+        csrf_token=csrf_token,
+    )
 
 
 def register_routes(app) -> None:
@@ -114,11 +107,7 @@ def register_routes(app) -> None:
         if not username or not password:
             return {"error": "Username and password are required."}, 400
 
-        # CAPTCHA first - bots can't even reach LDAP with bad creds.
-        # Both fields are required so empty/absent captcha is a 401,
-        # not a 500.  Importantly, the LDAP server is never contacted
-        # if the captcha is wrong - protects the directory server
-        # from brute-force enumeration.
+        # Verify CAPTCHA before contacting LDAP to limit automated login attempts.
         if not captcha_id or not captcha_answer:
             return {"error": "Invalid or expired CAPTCHA"}, 401
         try:
@@ -132,33 +121,26 @@ def register_routes(app) -> None:
         try:
             if not auth.authenticate(username, password):
                 return {"error": "Invalid credentials"}, 401
-        except Exception as e:
+        except Exception:
             logger.exception("LDAP auth error for %s", username)
             return {"error": "Auth service error"}, 500
 
-        # Look up the provisioned DB row for this LDAP uid.
         db_client = get_postgres_client()
         users_repo = UsersRepository(db_pool=db_client.get_pool())
         try:
             user = users_repo.get_user(username)
             user_db_id = str(user.id) if user else None
         except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
-            logging.getLogger(__name__).error(
-                "DB unavailable during login for %s: %s", username, e
-            )
+            logger.error("DB unavailable during login for %s: %s", username, e)
             return {"error": "Service temporarily unavailable"}, 503
 
-        # Explicit empty-result handling: if the LDAP-authenticated user has no
-        # row in the users table, refuse to issue a token. require_auth blocks
-        # every protected route on g.user_db_id, so a None-id token would let
-        # the user click around and then 403 on the first real request.
+        # Protected routes require a provisioned database user.
         if not user_db_id:
-            logging.getLogger(__name__).warning(
+            logger.warning(
                 "LDAP user %s has no row in users table; refusing login", username
             )
             return {"error": "User not provisioned in DB"}, 403
 
-        # MFA: mint a pending token instead of issuing JWT directly.
         from app.auth.mfa.make_services import get_mfa_services
         _, pending_token_service = get_mfa_services()
         try:
@@ -166,12 +148,11 @@ def register_routes(app) -> None:
                 user_db_id=user_db_id,
                 issued_ip=request.remote_addr,
                 issued_user_agent=request.headers.get("User-Agent", ""),
-                )
-        except Exception as exc:
+            )
+        except Exception:
             logger.exception("MFA pending_token mint failed for %s", username)
             return {"error": "Service temporarily unavailable"}, 503
 
-        # Tell the browser which channels are available for this user.
         channels = []
         if user.email:
             channels.append("email")
@@ -189,7 +170,7 @@ def register_routes(app) -> None:
 
     @app.post("/api/auth/mfa/verify")
     def mfa_verify():
-        """Verify the OTP code and mint a JWT on success."""
+        """Verify the one-time code and issue session cookies."""
         body = request.get_json() or {}
         mfa_token = (body.get("mfa_token") or "").strip()
         otp = (body.get("otp") or "").strip()
@@ -212,10 +193,9 @@ def register_routes(app) -> None:
         if not outcome.success:
             if outcome.locked:
                 return {"error": "Too many attempts; request a new code"}, 423
-            # Generic 401 for wrong code / expired / consumed / not found
+            # Use the same response for missing, expired, consumed, or incorrect codes.
             return {"error": "Invalid credentials or verification code"}, 401
 
-        # Success - consume the pending token and mint the JWT.
         pending_token_service.consume(pending.token_id)
 
         db_client = get_postgres_client()
@@ -224,16 +204,20 @@ def register_routes(app) -> None:
         if user is None or user.is_deleted:
             return {"error": "User not authorized"}, 403
 
-        return _issue_session(user)
+        # Each successful login starts a new refresh-token family.
+        access_token = LDAPAuth().create_token(user.user_id, str(user.id))
+        refresh_token, _ = get_refresh_token_service().issue(
+            user_db_id=user.id,
+            issued_ip=request.remote_addr,
+            issued_user_agent=request.headers.get("User-Agent", ""),
+        )
+        return _session_response_with_cookies(
+            user.user_id, access_token=access_token, refresh_token=refresh_token
+        )
 
     @app.post("/api/auth/mfa/request")
     def mfa_request():
-        """Send an OTP to one or more of the user's chosen channels.
-
-        Generates ONE OTP code and sends it (via the same code) to
-        every channel the user has configured. User types whichever
-        they receive into the verify step.
-        """
+        """Send the same one-time code through each requested channel the user has configured."""
         body = request.get_json() or {}
         mfa_token = (body.get("mfa_token") or "").strip()
         channels = body.get("channels") or []
@@ -264,7 +248,6 @@ def register_routes(app) -> None:
             return {"error": "Service temporarily unavailable"}, 503
 
         if not enabled:
-            # None of the requested channels are enabled for this user
             return {"error": "No available channels"}, 400
 
         return {
@@ -275,25 +258,7 @@ def register_routes(app) -> None:
 
     @app.get("/api/auth/captcha/new")
     def new_captcha():
-        """Issue a fresh captcha and return it inline as a data URL.
-
-        Returns
-        -------
-        ``{"challenge_id": "<uuid>", "image_data": "data:image/png;base64,..."}``
-        with HTTP 200.
-
-        Notes
-        -----
-        Single-call design: the browser gets both the challenge UUID
-        *and* the rendered PNG in one round-trip. ``image_data`` is a
-        standard ``data:`` URL that ``<img [src]="...">`` accepts
-        directly - no second HTTP request needed for the image.
-
-        The plaintext answer is **never** included in this response
-        - only the SHA-256 hash is stored server-side.
-
-        Public endpoint - no auth required (login hasn't happened yet).
-        """
+        """Return a new challenge ID and the rendered CAPTCHA as a PNG data URL."""
         challenge, png_bytes = get_captcha_service().new_challenge()
         image_data = (
             "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
@@ -305,19 +270,14 @@ def register_routes(app) -> None:
 
     @app.get("/api/auth/session")
     def auth_session():
-        """The single "am I authenticated?" endpoint.
-
-        Deliberately not wrapped in @require_auth: it has to run precisely
-        when the access token is dead, so it branches on principal.expired
-        itself and attempts a refresh.
-        """
+        """Return the active session or try to refresh it when the access token expires."""
         principal = resolve_principal()
 
         if principal is not None and not principal.expired:
             csrf_token = get_csrf_cookie() or CsrfTokenService().issue()
-            resp = make_response(jsonify(_session_body(principal.username, refreshed=False, csrf_token=csrf_token)), 200)
-            resp.headers["Cache-Control"] = "no-store"
-            return resp
+            return _session_response(
+                principal.username, refreshed=False, csrf_token=csrf_token
+            )
 
         refresh_plaintext = get_refresh_token()
         if not refresh_plaintext:
@@ -336,25 +296,20 @@ def register_routes(app) -> None:
             logger.info("Session refresh failed, not recoverable: %s", exc)
             return _anonymous_response()
 
-        # get_by_uuid filters is_deleted=FALSE, so a soft-deleted user
-        # cannot resurrect a session through the refresh path.
+        # get_by_uuid excludes soft-deleted users from session refresh.
         users_repo = UsersRepository(db_pool=get_postgres_client().get_pool())
         user = users_repo.get_by_uuid(record.user_db_id)
         if user is None:
             return _anonymous_response()
 
         access_token = LDAPAuth().create_token(user.user_id, str(user.id))
-        csrf_token = CsrfTokenService().issue()
-        resp = make_response(jsonify(_session_body(user.user_id, refreshed=True, csrf_token=csrf_token)), 200)
-        resp.headers["Cache-Control"] = "no-store"
-        return set_auth_cookies(resp, access_token=access_token, refresh_token=new_refresh, csrf_token=csrf_token)
+        return _session_response_with_cookies(
+            user.user_id, access_token=access_token, refresh_token=new_refresh
+        )
 
     @app.post("/api/auth/logout")
     def logout():
-        """End the session server-side - the SPA cannot delete an HttpOnly
-        cookie. Deliberately not wrapped in @require_auth, since logout is
-        needed most often exactly when the access token has expired.
-        """
+        """End the session and clear its cookies, even when the access token has expired."""
         refresh_plaintext = get_refresh_token()
 
         if refresh_plaintext:
@@ -364,8 +319,7 @@ def register_routes(app) -> None:
             try:
                 get_refresh_token_service().revoke(refresh_plaintext)
             except Exception:
-                # The cookies are cleared either way, so a revoke failure
-                # must not strand the caller on a 500.
+                # Clear cookies even if server-side revocation fails.
                 logger.exception("Refresh token revoke failed during logout")
 
         resp = make_response("", 204)
@@ -374,18 +328,11 @@ def register_routes(app) -> None:
     @app.put("/api/auth/me/persona")
     @require_auth
     def set_my_persona():
-        """Set (or clear) the current user's persona.
-
-        Body: { "slug": "trading-desk" }   to set
-              { "slug": null }             to clear
-
-        Returns 204 on success. 400 if the slug isn't in config/personas.json.
-        """
+        """Set the persona from its configured slug. A null slug clears the selection."""
         body = request.get_json(silent=True) or {}
         slug = body.get("slug")
 
         if slug is not None:
-            # Validate against config/personas.json
             from app.services.personas import get_personas
             valid_slugs = {p.slug for p in get_personas()}
             if slug not in valid_slugs:
