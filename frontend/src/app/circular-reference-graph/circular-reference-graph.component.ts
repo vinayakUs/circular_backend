@@ -23,7 +23,6 @@ function boundedAxis(offset: number, size: number, available: number, scale: num
 }
 
 let nextGraphId = 0;
-interface GraphTooltip { title: string; detail: string; meta: string; x: number; y: number; }
 
 @Component({
   selector: 'app-circular-reference-graph',
@@ -50,7 +49,6 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
   selectedId: string | null = null;
   hoveredNode: string | null = null;
   hoveredEdge: string | null = null;
-  tooltip: GraphTooltip | null = null;
   scale = 1;
   readonly minScale = .05;
   readonly maxScale = 4;
@@ -212,36 +210,17 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
     return direction === 'outgoing' ? 'References' : direction === 'incoming' ? 'Referenced by' : 'Both';
   }
 
-  inspectNode(node: PositionedNode, event: Event): void {
-    this.hoveredNode = node.id; this.hoveredEdge = null;
-    const action = node.expandable.length ? (node.expanded ? 'Click to collapse' : 'Click to expand') : '';
-    this.placeTooltip(event, node.title || this.label(node), this.label(node),
-      [node.issuer, node.issue_date, !node.resolved ? 'Unresolved reference' : '', action].filter(Boolean).join(' · '));
+  inspectNode(node: PositionedNode): void {
+    this.hoveredNode = node.id;
+    this.hoveredEdge = null;
   }
 
-  inspectEdge(edge: PositionedEdge, event: Event): void {
-    this.hoveredEdge = edge.key; this.hoveredNode = null;
-    const source = this.nodes.get(edge.source)!;
-    const target = this.nodes.get(edge.target)!;
-    this.placeTooltip(event, `${this.label(source)} → ${this.label(target)}`,
-      edge.relationship.replace(/_/g, ' '),
-      [source.title, target.title, edge.matched_by === 'unresolved' ? 'Unresolved target' : ''].filter(Boolean).join(' · '));
+  inspectEdge(edge: PositionedEdge): void {
+    this.hoveredEdge = edge.key;
+    this.hoveredNode = null;
   }
 
-  private placeTooltip(event: Event, title: string, detail: string, meta: string): void {
-    const rect = this.viewport.nativeElement.getBoundingClientRect();
-    const pointer = event instanceof MouseEvent && event.type !== 'focus';
-    const target = pointer ? rect : (event.currentTarget as Element).getBoundingClientRect();
-    const x = pointer ? event.clientX - rect.left : target.left + target.width / 2 - rect.left;
-    const y = pointer ? event.clientY - rect.top : target.top + target.height / 2 - rect.top;
-    const width = Math.min(280, rect.width - 16);
-    this.tooltip = { title, detail, meta,
-      x: Math.max(8, Math.min(x - width / 2, rect.width - width - 8)),
-      y: Math.max(8, Math.min(y + 18, rect.height - 140)),
-    };
-  }
-
-  clearInspection(): void { this.tooltip = null; this.hoveredNode = null; this.hoveredEdge = null; }
+  clearInspection(): void { this.hoveredNode = null; this.hoveredEdge = null; }
   isEdgeLit(edge: PositionedEdge): boolean {
     return this.hoveredEdge === edge.key || (!!this.hoveredNode &&
       (edge.source === this.hoveredNode || edge.target === this.hoveredNode));
@@ -281,7 +260,7 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
     const limitsChanged = (scale <= this.minScale) !== (this.scale <= this.minScale)
       || (scale >= this.maxScale) !== (this.scale >= this.maxScale);
     this.scale = scale;
-    if (!limitsChanged && !this.tooltip) return;
+    if (!limitsChanged && !this.hoveredNode && !this.hoveredEdge) return;
     this.zone.run(() => {
       this.clearInspection();
       this.cdr.markForCheck();

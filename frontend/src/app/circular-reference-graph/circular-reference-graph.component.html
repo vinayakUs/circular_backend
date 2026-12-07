@@ -21,10 +21,10 @@
           </defs>
           @for (edge of layout.edges; track edge.key) {
             <g class="edge panzoom-exclude" tabindex="0" role="button"
-              [attr.aria-label]="edge.relationship + ' relationship, inspect for details'"
-              (pointerenter)="inspectEdge(edge, $event)" (pointerleave)="clearInspection()"
-              (focus)="inspectEdge(edge, $event)" (blur)="clearInspection()"
-              (click)="inspectEdge(edge, $event)" (keydown.enter)="inspectEdge(edge, $event)">
+              [attr.aria-label]="edge.relationship + ' relationship from ' + edge.source + ' to ' + edge.target"
+              (pointerenter)="inspectEdge(edge)" (pointerleave)="clearInspection()"
+              (focus)="inspectEdge(edge)" (blur)="clearInspection()"
+              (click)="inspectEdge(edge)" (keydown.enter)="inspectEdge(edge)">
               <path class="edge-line" [attr.d]="edge.path" [class.lit]="isEdgeLit(edge)"
                 [class.quiet]="(hoveredNode || hoveredEdge) && !isEdgeLit(edge)"
                 [attr.marker-end]="'url(#' + markerId + ')'" />
@@ -40,8 +40,8 @@
             [attr.aria-label]="label(node) + ' · ' + (node.title || 'Unknown title')"
             [attr.aria-expanded]="node.expandable.length ? node.expanded : null"
             [attr.aria-busy]="expanding.has(node.id)"
-            (pointerenter)="inspectNode(node, $event)" (pointerleave)="clearInspection()"
-            (focus)="inspectNode(node, $event)" (blur)="clearInspection()" (click)="toggleNode(node)">
+            (pointerenter)="inspectNode(node)" (pointerleave)="clearInspection()"
+            (focus)="inspectNode(node)" (blur)="clearInspection()" (click)="toggleNode(node)">
             <span>{{ label(node) }}</span>
           </button>
         }
@@ -54,11 +54,6 @@
         </div>
       } @else if (layout.nodes.length === 1 && !layout.edges.length && !layout.nodes[0].expandable.length) {
         <div class="no-references">No relationships found for this circular in the selected direction.</div>
-      }
-      @if (tooltip; as tip) {
-        <div class="graph-tooltip" role="tooltip" [style.left.px]="tip.x" [style.top.px]="tip.y">
-          <strong>{{ tip.title }}</strong><small>{{ tip.detail }}</small><small>{{ tip.meta }}</small>
-        </div>
       }
       <div class="graph-tools panzoom-exclude" role="group" aria-label="Graph view">
         <button type="button" aria-label="Zoom out" [disabled]="!layout.nodes.length || scale <= minScale" (click)="zoomOut()">−</button>
