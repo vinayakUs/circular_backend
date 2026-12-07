@@ -19,8 +19,6 @@
     "@angular/platform-browser-dynamic": "^19.2.22",
     "@angular/router": "^19.2.22",
     "angular-calendar": "^0.31.1",
-    "cytoscape": "^3.34.0",
-    "cytoscape-dagre": "^4.0.0",
     "date-fns": "^4.1.0",
     "marked": "^18.0.2",
     "ngx-extended-pdf-viewer": "^26.0.10",
