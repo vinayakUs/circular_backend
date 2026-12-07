@@ -15,7 +15,7 @@ root AS (
     WHERE c.id = %(root_id)s::uuid
 ),
 
--- 2. Build a lookup from normalized full_reference to circular UUID.
+-- 2. Build the lookup using only full_reference.
 catalog_references AS (
     SELECT
         c.id::text AS circular_uuid,
@@ -41,8 +41,7 @@ reference_rows AS (
     FROM circular_references r
 ),
 
--- 4. Resolve the target using its stored UUID or full_reference.
---    If it remains unresolved, give it a number-based node ID.
+-- 4. Use the stored UUID, a full_reference match, or an unresolved node ID.
 resolved_references AS (
     SELECT
         r.source,
@@ -85,7 +84,7 @@ edges AS (
         END
 ),
 
--- 6. Select the requested directions and build the moves for each one.
+-- 6. Build the moves allowed by the requested direction.
 directions AS (
     SELECT d.direction
     FROM (VALUES ('incoming'), ('outgoing')) AS d(direction)
@@ -105,8 +104,8 @@ steps AS (
     CROSS JOIN directions d
 ),
 
--- 7. Start at the root at level 0 and follow one edge per level.
---    With 'both', incoming and outgoing walks proceed independently.
+-- 7. Walk from the root, following one edge per level.
+--    For 'both', the incoming and outgoing walks proceed independently.
 walk (node_id, direction, level) AS (
     SELECT r.node_id, d.direction, 0
     FROM root r
@@ -122,7 +121,7 @@ walk (node_id, direction, level) AS (
     WHERE w.level < %(depth)s
 ),
 
--- 8. Find the nearest level at which each node appears in each direction.
+-- 8. Find each node's shortest distance from the root in each direction.
 node_levels AS (
     SELECT
         node_id,
@@ -132,8 +131,8 @@ node_levels AS (
     GROUP BY node_id
 ),
 
--- 9. Select edges followed within the requested depth.
---    The response always displays each edge as citing → cited.
+-- 9. Select edges reached within the requested depth.
+--    Each edge retains its original citing-to-cited orientation.
 visible_edges AS (
     SELECT e.*
     FROM edges e
@@ -151,24 +150,31 @@ visible_edges AS (
     )
 ),
 
--- 10. Count all direct neighbors of each visible node.
+-- 10. Count each visible node's direct neighbors, including those
+--     beyond the requested depth.
 incoming_counts AS (
-    SELECT e.target AS node_id, count(DISTINCT e.source) AS total
+    SELECT
+        e.target AS node_id,
+        count(DISTINCT e.source) AS total
     FROM edges e
     JOIN node_levels n ON n.node_id = e.target
     GROUP BY e.target
 ),
 
 outgoing_counts AS (
-    SELECT e.source AS node_id, count(DISTINCT e.target) AS total
+    SELECT
+        e.source AS node_id,
+        count(DISTINCT e.target) AS total
     FROM edges e
     JOIN node_levels n ON n.node_id = e.source
     GROUP BY e.source
 ),
 
--- 11. Get a printed number to display for each unresolved node.
+-- 11. Pick a printed number to display for each unresolved node.
 stub_labels AS (
-    SELECT target, min(printed_number) AS printed_number
+    SELECT
+        target,
+        min(printed_number) AS printed_number
     FROM resolved_references
     WHERE matched_by = 'unresolved'
     GROUP BY target
@@ -205,26 +211,22 @@ graph_nodes AS (
     LEFT JOIN outgoing_counts oc ON oc.node_id = n.node_id
 )
 
-SELECT jsonb_build_object(
-    'root', r.node_id,
-    'nodes', coalesce((
+-- 13. Return the three columns expected by fetch_reference_graph().
+--     FROM root makes a missing circular return zero rows for the 404.
+SELECT
+    (
+        SELECT coalesce(max(greatest(incoming_level, outgoing_level)), 0)
+        FROM node_levels
+    ) AS depth_reached,
+    coalesce((
         SELECT jsonb_agg(g.node ORDER BY g.level, g.node_id)
         FROM graph_nodes g
-    ), '[]'::jsonb),
-    'edges', coalesce((
-        SELECT jsonb_agg(
-            jsonb_build_object(
-                'source',       e.source,
-                'target',       e.target,
-                'relationship', e.relationship,
-                'matched_by',   e.matched_by
-            )
-            ORDER BY e.source, e.target, e.relationship
-        )
+    ), '[]'::jsonb) AS nodes,
+    coalesce((
+        SELECT jsonb_agg(to_jsonb(e) ORDER BY e.source, e.target, e.relationship)
         FROM visible_edges e
-    ), '[]'::jsonb)
-) AS graph
-FROM root r;
+    ), '[]'::jsonb) AS edges
+FROM root;
 """
 
 
