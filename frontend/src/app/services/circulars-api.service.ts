@@ -16,50 +16,6 @@ export interface Signatory {
   extracted_at: string;
 }
 
-export interface ReferenceGraphNode {
-  id: string | null;
-  label: string;
-  title: string | null;
-  exchange: string | null;
-  department: string | null;
-  issue_date: string | null;
-  depth: number;
-  is_root: boolean;
-  unresolved: boolean;
-}
-
-export interface ReferenceGraphLink {
-  source: string;
-  target: string | null;
-  target_label?: string;
-  label: string;
-}
-
-export interface ReferenceGraphStats {
-  total_nodes: number;
-  total_links: number;
-  resolved_nodes: number;
-  unresolved_nodes: number;
-  max_depth: number;
-  cycles_truncated: number;
-}
-
-export interface ReferenceGraphRoot {
-  id: string;
-  circular_id: string;
-  title: string;
-  source: string;
-  department: string;
-  issue_date: string | null;
-}
-
-export interface ReferenceGraphResponse {
-  root: ReferenceGraphRoot;
-  nodes: ReferenceGraphNode[];
-  links: ReferenceGraphLink[];
-  stats: ReferenceGraphStats;
-}
-
 export interface Circular {
   id: string;
   source: string;
@@ -335,12 +291,6 @@ export class CircularsApiService {
   getSummary(recordId: string): Observable<{ summary: string }> {
     return this.http.get<{ summary: string }>(
       `${this.baseUrl}/api/circulars/${recordId}/summary`
-    );
-  }
-
-  getReferenceGraph(recordId: string): Observable<ReferenceGraphResponse> {
-    return this.http.get<ReferenceGraphResponse>(
-      `${this.baseUrl}/api/circulars/${recordId}/reference-graph`
     );
   }
 

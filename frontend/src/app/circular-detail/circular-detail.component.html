@@ -94,7 +94,6 @@
         </div>
           </div>
 
-
           <!-- Action Items section -->
           <div class="action-items-section">
             <div class="section-header">
@@ -210,40 +209,14 @@
             </div>
           </div>
 
-          <!-- Reference Graph section -->
-          <div class="reference-graph-section" *ngIf="!loading && circular">
-            <div class="section-header">
-              <h2>Reference Graph</h2>
-              <span class="graph-stats" *ngIf="referenceGraph?.stats">
-                {{ referenceGraph!.stats.total_nodes }} nodes ·
-                {{ referenceGraph!.stats.total_links }} edges
-                <span *ngIf="referenceGraph!.stats.unresolved_nodes > 0" class="unresolved-count">
-                  · {{ referenceGraph!.stats.unresolved_nodes }} unresolved
-                </span>
-              </span>
-            </div>
-            <div class="loading-state small" *ngIf="referenceGraphLoading">
-              <div class="loading-spinner small"></div>
-              <p>Loading reference graph...</p>
-            </div>
-
-            <div class="empty-state small" *ngIf="!referenceGraphLoading && referenceGraphError">
-              <p>Reference graph unavailable.</p>
-            </div>
-
-            <div class="empty-state small" *ngIf="!referenceGraphLoading && referenceGraph && graphElements.length === 0">
-              <p>No outgoing or incoming references for this circular.</p>
-            </div>
-
-            <div class="graph-container" *ngIf="!referenceGraphLoading && referenceGraph && graphElements.length > 0"
-                 [style.minHeight.px]="graphContainerMinHeight"
-                 [style.height.px]="graphContainerHeight">
-              <div #cyContainer class="cy-chart" role="application" aria-label="Circular reference graph"></div>
-            </div>
-
-            <div class="graph-hint" *ngIf="!referenceGraphLoading && referenceGraph && graphElements.length > 0">Drag nodes · Scroll to zoom · Drag background to pan</div>
-          </div>
-
+          @defer (on viewport) {
+            <app-circular-reference-graph
+              [circularId]="circular.id"
+              (circularSelected)="openReferencedCircular($event)">
+            </app-circular-reference-graph>
+          } @placeholder {
+            <div style="min-height: 490px">Circular references</div>
+          }
         </div>
 
         <div class="content-sidebar">
@@ -293,5 +266,3 @@
     <app-expert-modal [circularId]="circular?.id ?? ''" (close)="closeExpertModal()"></app-expert-modal>
   }
 </div>
-
- 
