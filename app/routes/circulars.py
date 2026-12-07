@@ -9,8 +9,8 @@ from typing import Any
 from uuid import UUID
 
 from elastic_transport import ConnectionTimeout
-from flask import request, send_file
-
+from flask import jsonify, request, send_file
+from app.services.circular_graph_service import CircularGraphService
 from app.dto.circular_dto import CircularListResponseDTO, CircularSummaryDTO, SignatoryDTO
 from app.dto.search_result_dto import search_hit_to_dict
 from app.routes._helpers import serialize_circular_record, _parse_iso_date
@@ -564,13 +564,24 @@ def register_routes(app, *, rag_generator) -> None:
             ]
         }
 
-    @app.get("/api/circulars/<uuid:record_id>/reference-graph")
-    def get_circular_reference_graph(record_id):
-        """Return the circular's cycle-safe graph of incoming and outgoing references."""
-        from app.services.reference_graph_service import ReferenceGraphService
-        db_client = get_postgres_client()
-        service = ReferenceGraphService(db_client.get_pool())
-        graph = service.get_reference_graph(record_id)
+    @app.get("/api/circulars/<uuid:record_id>/references")
+    def get_circular_references(record_id):
+        direction = request.args.get("direction", "both")
+        if direction not in {"incoming", "outgoing", "both"}:
+            return {"error": "direction must be incoming, outgoing, or both"}, 400
+
+        try:
+            depth = int(request.args.get("depth", "1"))
+        except ValueError:
+            return {"error": "depth must be an integer from 1 to 5"}, 400
+
+        if not 1 <= depth <= 5:
+            return {"error": "depth must be an integer from 1 to 5"}, 400
+
+        service = CircularGraphService(get_postgres_client().get_pool())
+        graph = service.get_reference_levels(record_id, direction, depth)
+
         if graph is None:
-            return {"error": "Circular not found.", "record_id": str(record_id)}, 404
+            return {"error": "Circular not found"}, 404
+
         return graph
