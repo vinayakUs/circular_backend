@@ -26,7 +26,7 @@
 .point.active::before { outline: 3px solid #969fea; }
 .point.pending::before { animation: pending 1s ease-in-out infinite alternate; }
 @keyframes pending { to { opacity: .3; } }
-.point span { color: var(--node-color); position: absolute; bottom: calc(50% + 6px); left: 50%; transform: translateX(-50%); background: var(--surface); border-radius: 2px; padding: 0 3px; font-size: 11px; font-weight: 600; white-space: nowrap; max-width: 155px; overflow: hidden; text-overflow: ellipsis; }
+.point span { position: absolute; bottom: calc(50% + 6px); left: 50%; transform: translateX(-50%); background: var(--surface); border-radius: 2px; padding: 0 3px; font-size: 11px; font-weight: 600; white-space: nowrap; max-width: 155px; overflow: hidden; text-overflow: ellipsis; }
 .point:focus-visible, button:focus-visible { outline: 2px solid #5e6ad2; outline-offset: 2px; }
 .graph-tools { position: absolute; right: 12px; bottom: 8px; z-index: 4; display: flex; background: #ffffff; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
 .graph-tools button { background: transparent; color: var(--ink); border: 0; min-height: 36px; min-width: 36px; font: inherit; font-size: 13px; cursor: pointer; }
