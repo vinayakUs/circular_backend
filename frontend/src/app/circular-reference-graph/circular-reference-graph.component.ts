@@ -217,8 +217,8 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
 
   private placeTooltip(event: Event, title: string, detail: string, meta: string): void {
     const rect = this.viewport.nativeElement.getBoundingClientRect();
-    const target = (event.currentTarget as Element).getBoundingClientRect();
     const pointer = event instanceof MouseEvent && event.type !== 'focus';
+    const target = pointer ? rect : (event.currentTarget as Element).getBoundingClientRect();
     const x = pointer ? event.clientX - rect.left : target.left + target.width / 2 - rect.left;
     const y = pointer ? event.clientY - rect.top : target.top + target.height / 2 - rect.top;
     const width = Math.min(280, rect.width - 16);
@@ -248,9 +248,12 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
 
   private readonly onCameraChange = (): void => {
     const scale = this.panzoom?.getScale() ?? 1;
-    if (scale === this.scale && !this.tooltip) return;
+    // Only the zoom limits affect the template. Keep intermediate frames outside Angular.
+    const limitsChanged = (scale <= this.minScale) !== (this.scale <= this.minScale)
+      || (scale >= this.maxScale) !== (this.scale >= this.maxScale);
+    this.scale = scale;
+    if (!limitsChanged && !this.tooltip) return;
     this.zone.run(() => {
-      this.scale = scale;
       this.clearInspection();
       this.cdr.markForCheck();
     });
