@@ -9,7 +9,7 @@
 .graph-frame { --surface: #ffffff; --ink: #0a0a0a; --edge: #818797; --fade: #cbd0da; --muted: #60646c; --border: #e2e4e9; color-scheme: light; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; font-size: 14px; line-height: 1.4; }
 .graph-frame *, .graph-frame *::before { box-sizing: border-box; }
 .graph-viewport { position: relative; isolation: isolate; height: clamp(435px, 66vw, 650px); width: 100%; overflow: hidden; touch-action: none; background: radial-gradient(circle, #e5e7ed 1px, transparent 1px) 0 0 / 21px 21px, var(--surface); }
-.graph-stage { will-change: transform; position: absolute; top: 0; left: 0; }
+.graph-stage { position: absolute; top: 0; left: 0; }
 .graph-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .edge-line { fill: none; stroke: var(--edge); stroke-width: 1.4; stroke-linecap: round; }
 .edge-line.quiet { stroke: var(--fade); opacity: .5; }
