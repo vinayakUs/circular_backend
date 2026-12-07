@@ -23,7 +23,31 @@ function boundedAxis(offset: number, size: number, available: number, scale: num
 }
 
 let nextGraphId = 0;
-interface GraphTooltip { title: string; detail: string; meta: string; x: number; y: number; }
+const sourceColors = {
+  NSE: '#245ac2', SEBI: '#08775f', Master: '#8240b5', BSE: '#b45309',
+  RBI: '#b42356', NSDL: '#08748c', CDSL: '#855b12', Other: '#596273',
+};
+type Source = keyof typeof sourceColors;
+
+function nodeSource(node: ReferenceNode): Source {
+  const issuer = node.issuer || '';
+  const number = node.circular_number || '';
+  if (/\bmaster\b/i.test(issuer) || /\bmaster[\s_-]+circular\b/i.test(number)
+      || /^\s*(?:subject\s*[:-]\s*)?master[\s_-]+circular\b/i.test(node.title || '')) return 'Master';
+  for (const value of [issuer, number]) {
+    const code = value.toUpperCase().match(/\b(NSE|SEBI|BSE|RBI|NSDL|CDSL)\b/);
+    if (code) return code[1] as Source;
+    if (/national stock exchange/i.test(value)) return 'NSE';
+    if (/securities and exchange board of india/i.test(value)) return 'SEBI';
+    if (/bombay stock exchange/i.test(value)) return 'BSE';
+    if (/reserve bank of india/i.test(value)) return 'RBI';
+    if (/national securities depository/i.test(value)) return 'NSDL';
+    if (/central depository services/i.test(value)) return 'CDSL';
+  }
+  return 'Other';
+}
+
+interface GraphTooltip { title: string; detail: string; meta: string; x: number; y: number; above: boolean; }
 
 @Component({
   selector: 'app-circular-reference-graph',
@@ -43,6 +67,9 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
   readonly directionOptions: GraphDirection[] = ['outgoing', 'incoming', 'both'];
   direction: GraphDirection = 'outgoing';
   layout: GraphLayout = { nodes: [], edges: [], width: 0, height: 0 };
+  readonly colors = sourceColors;
+  readonly sources = new Map<string, Source>();
+  legend: Source[] = [];
   loading = false;
   expanding = new Set<string>();
   error = '';
@@ -104,6 +131,7 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
   load(): void {
     this.requests.unsubscribe();
     this.requests = new Subscription();
+    this.sources.clear(); this.legend = [];
     this.nodes.clear(); this.edges.clear(); this.expanded.clear(); this.loaded.clear();
     this.expanding = new Set();
     this.layout = { nodes: [], edges: [], width: 0, height: 0 };
@@ -153,6 +181,9 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
   private relayout(): void {
     this.layout = layoutReferenceGraph(this.circularId, this.direction, this.nodes,
       this.edges.values(), this.expanded);
+    this.sources.clear();
+    for (const node of this.layout.nodes) this.sources.set(node.id, nodeSource(node));
+    this.legend = Array.from(new Set(this.sources.values()));
     if (this.selectedId && !this.layout.nodes.some(node => node.id === this.selectedId)) {
       this.selectedId = null;
     }
@@ -234,10 +265,10 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
     const target = pointer ? rect : (event.currentTarget as Element).getBoundingClientRect();
     const x = pointer ? event.clientX - rect.left : target.left + target.width / 2 - rect.left;
     const y = pointer ? event.clientY - rect.top : target.top + target.height / 2 - rect.top;
-    const width = Math.min(280, rect.width - 16);
+    const width = Math.min(360, rect.width - 16);
     this.tooltip = { title, detail, meta,
       x: Math.max(8, Math.min(x - width / 2, rect.width - width - 8)),
-      y: Math.max(8, Math.min(y + 18, rect.height - 140)),
+      y, above: y > rect.height / 2,
     };
   }
 

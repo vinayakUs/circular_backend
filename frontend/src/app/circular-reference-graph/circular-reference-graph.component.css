@@ -8,7 +8,7 @@
 .direction-controls button.current { background: #eceefc; color: #444eb0; font-weight: 600; }
 .graph-frame { --surface: #ffffff; --ink: #0a0a0a; --edge: #818797; --fade: #cbd0da; --muted: #60646c; --border: #e2e4e9; color-scheme: light; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; font-size: 14px; line-height: 1.4; }
 .graph-frame *, .graph-frame *::before { box-sizing: border-box; }
-.graph-viewport { position: relative; isolation: isolate; height: clamp(435px, 66vw, 650px); width: 100%; overflow: hidden; touch-action: none; background: radial-gradient(circle, #e5e7ed 1px, transparent 1px) 0 0 / 21px 21px, var(--surface); }
+.graph-viewport { position: relative; isolation: isolate; --graph-height: clamp(435px, 66vw, 650px); min-height: var(--graph-height); width: 100%; overflow: hidden; touch-action: none; background: radial-gradient(circle, #e5e7ed 1px, transparent 1px) 0 0 / 21px 21px, var(--surface); }
 .graph-stage { position: absolute; top: 0; left: 0; }
 .graph-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .edge-line { fill: none; stroke: var(--edge); stroke-width: 1.4; stroke-linecap: round; }
@@ -18,22 +18,42 @@
 .edge-hit { fill: none; stroke: transparent; stroke-width: 15; pointer-events: stroke; cursor: pointer; }
 .arrow-head { fill: var(--edge); }
 .point { appearance: none; position: absolute; display: grid; place-items: center; width: 44px; height: 38px; transform: translate(-50%, -50%); padding: 0; border: 0; background: none; color: var(--ink); font-family: inherit; cursor: pointer; touch-action: manipulation; }
-.point::before { content: ''; width: 7px; height: 7px; background: #555b68; border-radius: 2px; }
-.point.branch::before { width: 9px; height: 9px; background: var(--ink); }
-.point.collapsed::before { background: transparent; border: 2px solid var(--ink); }
-.point.root::before { background: #5e6ad2; width: 11px; height: 11px; }
-.point.unresolved::before { background: transparent; border: 1px dashed #a16207; }
+.point::before { content: ''; width: 7px; height: 7px; background: var(--node-color); border-radius: 2px; }
+.point.branch::before { width: 9px; height: 9px; }
+.point.collapsed::before { background: transparent; border: 2px solid var(--node-color); }
+.point.root::before { box-shadow: 0 0 0 2px white, 0 0 0 3px var(--node-color); width: 11px; height: 11px; }
+.point.unresolved::before { background: transparent; border: 1px dashed var(--node-color); }
 .point.active::before { outline: 3px solid #969fea; }
 .point.pending::before { animation: pending 1s ease-in-out infinite alternate; }
 @keyframes pending { to { opacity: .3; } }
-.point span { position: absolute; bottom: calc(50% + 6px); left: 50%; transform: translateX(-50%); background: var(--surface); border-radius: 2px; padding: 0 3px; font-size: 11px; font-weight: 600; white-space: nowrap; max-width: 155px; overflow: hidden; text-overflow: ellipsis; }
+.point span { color: var(--node-color); position: absolute; bottom: calc(50% + 6px); left: 50%; transform: translateX(-50%); background: var(--surface); border-radius: 2px; padding: 0 3px; font-size: 11px; font-weight: 600; white-space: nowrap; max-width: 155px; overflow: hidden; text-overflow: ellipsis; }
 .point:focus-visible, button:focus-visible { outline: 2px solid #5e6ad2; outline-offset: 2px; }
 .graph-tools { position: absolute; right: 12px; bottom: 8px; z-index: 4; display: flex; background: #ffffff; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
 .graph-tools button { background: transparent; color: var(--ink); border: 0; min-height: 36px; min-width: 36px; font: inherit; font-size: 13px; cursor: pointer; }
 .graph-tools button + button { border-left: 1px solid var(--border); }
 .graph-tools button:hover:not(:disabled) { background: #f3f4fa; }
 .graph-tools button:disabled { opacity: .35; cursor: default; }
-.graph-tooltip { position: absolute; z-index: 3; width: min(280px, calc(100% - 16px)); max-height: 132px; overflow: hidden; pointer-events: none; padding: 11px 14px; border-radius: 8px; background: #ffffff; color: #191d23; box-shadow: 0 4px 14px #0002; overflow-wrap: anywhere; }
+/* Keep the popup in flow so exceptionally long text can extend the viewport.
+   The percentage in translateY uses the actual rendered popup height. */
+.graph-tooltip {
+  --preferred-y: calc(var(--anchor-y) + 16px);
+  position: relative;
+  z-index: 5;
+  width: min(360px, calc(100% - 16px));
+  margin-bottom: 16px;
+  transform: translateY(clamp(8px, var(--preferred-y), calc(var(--graph-height) - 100% - 8px)));
+  pointer-events: none;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: white;
+  color: #191d23;
+  box-shadow: 0 4px 14px #0002;
+  overflow-wrap: anywhere;
+}
+.graph-tooltip.above { --preferred-y: calc(var(--anchor-y) - 100% - 16px); }
+.source-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 12px; }
+.source-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.source-legend span::before { content: ''; width: 9px; height: 9px; border-radius: 2px; background: var(--node-color); }
 .graph-tooltip strong { display: block; font-size: 14px; font-weight: 600; }
 .graph-tooltip small { display: block; margin-top: 3px; font-size: 12px; }
 .graph-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); }
@@ -43,5 +63,5 @@
 .no-references { position: absolute; top: 12px; left: 12px; right: 12px; text-align: center; color: var(--muted); pointer-events: none; }
 .expansion-error { color: #b42318; margin: 0; padding: 8px 14px; font-size: 12px; border-top: 1px solid var(--border); }
 @media (pointer: coarse) { .point { height: 44px; } .graph-tools button { min-height: 44px; min-width: 44px; } }
-@media (max-width: 540px) { .graph-viewport { height: 435px; } .graph-footer { justify-content: flex-start; } }
+@media (max-width: 540px) { .graph-viewport { --graph-height: 435px; } .graph-footer { justify-content: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .point.pending::before { animation: none; } }
