@@ -1,0 +1,292 @@
+import { CommonModule } from '@angular/common';
+import {
+  AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef,
+  EventEmitter, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild,
+} from '@angular/core';
+import Panzoom, { PanzoomObject } from '@panzoom/panzoom';
+import { forkJoin, Subscription } from 'rxjs';
+import { CircularReferenceGraphService } from '../services/circular-reference-graph.service';
+import { layoutReferenceGraph } from './circular-reference-graph.layout';
+import {
+  branchKey, directionsFor, edgeKey, graphLevel, GraphDirection, GraphLayout, neighborCount,
+  PositionedEdge, PositionedNode, ReferenceEdge, ReferenceGraph, ReferenceNode,
+} from './circular-reference-graph.models';
+
+let nextGraphId = 0;
+interface GraphTooltip { title: string; detail: string; meta: string; x: number; y: number; }
+
+@Component({
+  selector: 'app-circular-reference-graph',
+  standalone: true,
+  imports: [CommonModule],
+  templateUrl: './circular-reference-graph.component.html',
+  styleUrl: './circular-reference-graph.component.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit, OnDestroy {
+  @Input({ required: true }) circularId!: string;
+  @Output() circularSelected = new EventEmitter<string>();
+  @ViewChild('viewport', { static: true }) private viewport!: ElementRef<HTMLDivElement>;
+  @ViewChild('stage', { static: true }) private stage!: ElementRef<HTMLDivElement>;
+
+  readonly markerId = `reference-arrow-${++nextGraphId}`;
+  readonly directionOptions: GraphDirection[] = ['outgoing', 'incoming', 'both'];
+  direction: GraphDirection = 'outgoing';
+  layout: GraphLayout = { nodes: [], edges: [], width: 0, height: 0 };
+  loading = false;
+  expanding = new Set<string>();
+  error = '';
+  expansionError = '';
+  selectedId: string | null = null;
+  hoveredNode: string | null = null;
+  hoveredEdge: string | null = null;
+  tooltip: GraphTooltip | null = null;
+  scale = 1;
+  readonly minScale = .05;
+  readonly maxScale = 4;
+
+  private readonly nodes = new Map<string, ReferenceNode>();
+  private readonly edges = new Map<string, ReferenceEdge>();
+  private readonly expanded = new Set<string>();
+  private readonly loaded = new Set<string>();
+  private requests = new Subscription();
+  private panzoom?: PanzoomObject;
+  private resizeObserver?: ResizeObserver;
+  private frame = 0;
+  private needsFit = true;
+  private destroyed = false;
+
+  constructor(private readonly service: CircularReferenceGraphService,
+              private readonly zone: NgZone, private readonly cdr: ChangeDetectorRef) {}
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['circularId']) this.load();
+  }
+
+  ngAfterViewInit(): void {
+    this.zone.runOutsideAngular(() => {
+      const stage = this.stage.nativeElement;
+      const viewport = this.viewport.nativeElement;
+      this.panzoom = Panzoom(stage, {
+        canvas: true, minScale: this.minScale, maxScale: this.maxScale,
+        step: .28, origin: '0 0', cursor: 'grab', excludeClass: 'panzoom-exclude',
+      });
+      viewport.addEventListener('wheel', this.onWheel, { passive: false });
+      stage.addEventListener('panzoomchange', this.onCameraChange);
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(() => {
+          if (this.needsFit) this.scheduleFit();
+        });
+        this.resizeObserver.observe(viewport);
+      }
+      if (this.layout.nodes.length) this.scheduleFit();
+    });
+  }
+
+  setDirection(direction: GraphDirection): void {
+    if (direction === this.direction) return;
+    this.direction = direction;
+    this.load();
+  }
+
+  load(): void {
+    this.requests.unsubscribe();
+    this.requests = new Subscription();
+    this.nodes.clear(); this.edges.clear(); this.expanded.clear(); this.loaded.clear();
+    this.expanding = new Set();
+    this.layout = { nodes: [], edges: [], width: 0, height: 0 };
+    this.selectedId = null;
+    this.clearInspection();
+    this.error = ''; this.expansionError = '';
+    this.needsFit = true;
+    this.loading = !!this.circularId;
+    if (!this.circularId) return;
+    this.requests.add(this.service.getReferenceGraph(this.circularId, this.direction, 2).subscribe({
+      next: graph => {
+        this.merge(graph);
+        for (const side of directionsFor(this.direction)) {
+          this.expanded.add(branchKey(side, graph.root_id));
+          for (const node of graph.nodes) {
+            const level = graphLevel(node, side);
+            if (level !== null && level < graph.depth_requested) {
+              const key = branchKey(side, node.id);
+              this.loaded.add(key);
+              if (neighborCount(node, side) > 0) this.expanded.add(key);
+            }
+          }
+        }
+        this.loading = false;
+        this.relayout();
+        this.scheduleFit();
+      },
+      error: () => {
+        this.loading = false;
+        this.error = 'Could not load circular references.';
+        this.cdr.markForCheck();
+      },
+    }));
+    this.cdr.markForCheck();
+  }
+
+  private merge(graph: ReferenceGraph): void {
+    for (const node of graph.nodes) {
+      const previous = this.nodes.get(node.id);
+      // Levels in expansion responses are relative to the expanded node, not
+      // the original root. Layout derives distances independently from edges.
+      this.nodes.set(node.id, { ...previous, ...node });
+    }
+    for (const edge of graph.edges) this.edges.set(edgeKey(edge), edge);
+  }
+
+  private relayout(): void {
+    this.layout = layoutReferenceGraph(this.circularId, this.direction, this.nodes,
+      this.edges.values(), this.expanded);
+    if (this.selectedId && !this.layout.nodes.some(node => node.id === this.selectedId)) {
+      this.selectedId = null;
+    }
+    this.clearInspection();
+    this.cdr.markForCheck();
+  }
+
+  toggleNode(node: PositionedNode): void {
+    this.selectedId = node.id;
+    if (!node.expandable.length || this.expanding.has(node.id)) return;
+    this.expansionError = '';
+    const keys = node.expandable.map(side => branchKey(side, node.id));
+    if (keys.every(key => this.expanded.has(key))) {
+      keys.forEach(key => this.expanded.delete(key));
+      this.relayout();
+      return;
+    }
+    const missing = node.expandable.filter(side => !this.loaded.has(branchKey(side, node.id)));
+    if (!missing.length) {
+      keys.forEach(key => this.expanded.add(key));
+      this.relayout();
+      return;
+    }
+    if (!node.circular_uuid) return;
+    const id = node.circular_uuid;
+    this.expanding.add(node.id);
+    this.requests.add(forkJoin(missing.map(side => this.service.getReferenceGraph(id, side, 1))).subscribe({
+      next: graphs => {
+        graphs.forEach((graph, index) => {
+          this.merge(graph);
+          this.loaded.add(branchKey(missing[index], node.id));
+        });
+        keys.forEach(key => this.expanded.add(key));
+        this.expanding.delete(node.id);
+        this.relayout();
+      },
+      error: () => {
+        this.expanding.delete(node.id);
+        this.expansionError = 'Could not expand this circular. Click it to retry.';
+        this.cdr.markForCheck();
+      },
+    }));
+  }
+
+  get selectedNode(): ReferenceNode | undefined {
+    return this.selectedId ? this.nodes.get(this.selectedId) : undefined;
+  }
+
+  openSelected(): void {
+    const id = this.selectedNode?.circular_uuid;
+    if (id && id !== this.circularId) this.circularSelected.emit(id);
+  }
+
+  label(node: ReferenceNode): string { return node.circular_number || node.title || node.id; }
+  directionLabel(direction: GraphDirection): string {
+    return direction === 'outgoing' ? 'References' : direction === 'incoming' ? 'Referenced by' : 'Both';
+  }
+
+  inspectNode(node: PositionedNode, event: Event): void {
+    this.hoveredNode = node.id; this.hoveredEdge = null;
+    const action = node.expandable.length ? (node.expanded ? 'Click to collapse' : 'Click to expand') : '';
+    this.placeTooltip(event, node.title || this.label(node), this.label(node),
+      [node.issuer, node.issue_date, !node.resolved ? 'Unresolved reference' : '', action].filter(Boolean).join(' · '));
+  }
+
+  inspectEdge(edge: PositionedEdge, event: Event): void {
+    this.hoveredEdge = edge.key; this.hoveredNode = null;
+    const source = this.nodes.get(edge.source)!;
+    const target = this.nodes.get(edge.target)!;
+    this.placeTooltip(event, `${this.label(source)} → ${this.label(target)}`,
+      edge.relationship.replace(/_/g, ' '),
+      [source.title, target.title, edge.matched_by === 'unresolved' ? 'Unresolved target' : ''].filter(Boolean).join(' · '));
+  }
+
+  private placeTooltip(event: Event, title: string, detail: string, meta: string): void {
+    const rect = this.viewport.nativeElement.getBoundingClientRect();
+    const target = (event.currentTarget as Element).getBoundingClientRect();
+    const pointer = event instanceof MouseEvent && event.type !== 'focus';
+    const x = pointer ? event.clientX - rect.left : target.left + target.width / 2 - rect.left;
+    const y = pointer ? event.clientY - rect.top : target.top + target.height / 2 - rect.top;
+    const width = Math.min(280, rect.width - 16);
+    this.tooltip = { title, detail, meta,
+      x: Math.max(8, Math.min(x - width / 2, rect.width - width - 8)),
+      y: Math.max(8, Math.min(y + 18, rect.height - 140)),
+    };
+  }
+
+  clearInspection(): void { this.tooltip = null; this.hoveredNode = null; this.hoveredEdge = null; }
+  isEdgeLit(edge: PositionedEdge): boolean {
+    return this.hoveredEdge === edge.key || (!!this.hoveredNode &&
+      (edge.source === this.hoveredNode || edge.target === this.hoveredNode));
+  }
+  isNodeLit(id: string): boolean {
+    if (this.hoveredNode === id) return true;
+    if (!this.hoveredEdge) return false;
+    const edge = this.edges.get(this.hoveredEdge);
+    // hoveredEdge uses the same key as the stored edge.
+    return edge?.source === id || edge?.target === id;
+  }
+
+  private readonly onWheel = (event: WheelEvent): void => {
+    if (!this.layout.nodes.length || (event.target as Element | null)?.closest('.panzoom-exclude')) return;
+    this.panzoom?.zoomWithWheel(event);
+  };
+
+  private readonly onCameraChange = (): void => {
+    const scale = this.panzoom?.getScale() ?? 1;
+    if (scale === this.scale && !this.tooltip) return;
+    this.zone.run(() => {
+      this.scale = scale;
+      this.clearInspection();
+      this.cdr.markForCheck();
+    });
+  };
+
+  zoomIn(): void { this.panzoom?.zoomIn({ animate: false }); }
+  zoomOut(): void { this.panzoom?.zoomOut({ animate: false }); }
+  fitGraph(): void { this.needsFit = true; this.scheduleFit(); }
+
+  private scheduleFit(): void {
+    if (this.destroyed || !this.panzoom) return;
+    cancelAnimationFrame(this.frame);
+    this.zone.runOutsideAngular(() => {
+      this.frame = requestAnimationFrame(() => {
+        const viewport = this.viewport.nativeElement;
+        const { width, height } = this.layout;
+        if (!width || !height || !viewport.clientWidth || !viewport.clientHeight) return;
+        const usableWidth = Math.max(1, viewport.clientWidth - 32);
+        const usableHeight = Math.max(1, viewport.clientHeight - 60);
+        const scale = Math.max(this.minScale, Math.min(1.5, usableWidth / width, usableHeight / height));
+        this.panzoom?.zoom(scale, { animate: false });
+        // Panzoom uses scale(s) translate(x,y), with origin explicitly 0 0.
+        this.panzoom?.pan((viewport.clientWidth / scale - width) / 2,
+          ((viewport.clientHeight - 28) / scale - height) / 2, { animate: false });
+        this.needsFit = false;
+      });
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.requests.unsubscribe();
+    this.resizeObserver?.disconnect();
+    cancelAnimationFrame(this.frame);
+    this.viewport.nativeElement.removeEventListener('wheel', this.onWheel);
+    this.stage.nativeElement.removeEventListener('panzoomchange', this.onCameraChange);
+    this.panzoom?.destroy();
+  }
+}

@@ -95,6 +95,11 @@
           </div>
 
 
+          <app-circular-reference-graph
+            [circularId]="circular.id"
+            (circularSelected)="openReferencedCircular($event)">
+          </app-circular-reference-graph>
+
           <!-- Action Items section -->
           <div class="action-items-section">
             <div class="section-header">

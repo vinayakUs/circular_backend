@@ -1,12 +1,13 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
-import { ActivatedRoute, RouterLink, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink, RouterModule } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { marked } from 'marked';
 import { CircularsApiService, Circular, Signatory, Expert } from '../services/circulars-api.service';
 import { ExpertModalComponent } from '../expert-modal/expert-modal.component';
 import { AuthService } from '../services/auth.service';
 import { normalizeSource } from '../util/source.util';
+import { CircularReferenceGraphComponent } from '../circular-reference-graph/circular-reference-graph.component';
 
 interface ActionItem {
   id: string;
@@ -23,7 +24,7 @@ interface ActionItem {
 @Component({
   selector: 'app-circular-detail',
   standalone: true,
-  imports: [CommonModule, DatePipe, ExpertModalComponent, RouterModule, RouterLink],
+  imports: [CommonModule, DatePipe, ExpertModalComponent, RouterModule, RouterLink, CircularReferenceGraphComponent],
   templateUrl: './circular-detail.component.html',
   styleUrl: './circular-detail.component.css'
 })
@@ -48,6 +49,7 @@ export class CircularDetailComponent implements OnInit {
     private route: ActivatedRoute,
     private api: CircularsApiService,
     private auth: AuthService,
+    private router: Router,
   ) {}
 
   get isLoggedIn(): boolean {
@@ -195,6 +197,10 @@ export class CircularDetailComponent implements OnInit {
         this.actionItemsError = err?.status === 0 ? 'connection' : 'not_found';
       }
     });
+  }
+
+  openReferencedCircular(id: string): void {
+    void this.router.navigate(['/circular', id]);
   }
 
   openCircular() {
