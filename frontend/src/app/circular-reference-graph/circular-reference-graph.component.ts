@@ -23,28 +23,32 @@ function boundedAxis(offset: number, size: number, available: number, scale: num
 }
 
 let nextGraphId = 0;
+const defaultColor = 'var(--exchange-default-fg)';
 const sourceColors = {
-  NSE: '#245ac2', SEBI: '#08775f', Master: '#8240b5', BSE: '#b45309',
-  RBI: '#b42356', NSDL: '#08748c', CDSL: '#855b12', Other: '#596273',
+  NSE: 'var(--exchange-nse-fg)',
+  SEBI: 'var(--exchange-sebi-fg)',
+  Master: 'var(--exchange-sebi-master-fg)',
+  BSE: defaultColor, RBI: defaultColor, NSDL: defaultColor, CDSL: defaultColor, Other: defaultColor,
 };
 type Source = keyof typeof sourceColors;
 
 function nodeSource(node: ReferenceNode): Source {
-  const issuer = node.issuer || '';
+  const issuer = (node.issuer || '').replace(/_/g, ' ').trim();
   const number = node.circular_number || '';
-  if (/\bmaster\b/i.test(issuer) || /\bmaster[\s_-]+circular\b/i.test(number)
-      || /^\s*(?:subject\s*[:-]\s*)?master[\s_-]+circular\b/i.test(node.title || '')) return 'Master';
+  if (/^(?:sebi[ -]+)?master\b/i.test(issuer)) return 'Master';
+  const master = /\bmaster[\s_-]+circular\b/i.test(number)
+    || /^\s*(?:subject\s*[:-]\s*)?master[\s_-]+circular\b/i.test(node.title || '');
   for (const value of [issuer, number]) {
     const code = value.toUpperCase().match(/\b(NSE|SEBI|BSE|RBI|NSDL|CDSL)\b/);
-    if (code) return code[1] as Source;
+    if (code) return master && code[1] === 'SEBI' ? 'Master' : code[1] as Source;
     if (/national stock exchange/i.test(value)) return 'NSE';
-    if (/securities and exchange board of india/i.test(value)) return 'SEBI';
+    if (/securities and exchange board of india/i.test(value)) return master ? 'Master' : 'SEBI';
     if (/bombay stock exchange/i.test(value)) return 'BSE';
     if (/reserve bank of india/i.test(value)) return 'RBI';
     if (/national securities depository/i.test(value)) return 'NSDL';
     if (/central depository services/i.test(value)) return 'CDSL';
   }
-  return 'Other';
+  return master ? 'Master' : 'Other';
 }
 
 interface GraphTooltip { title: string; detail: string; meta: string; x: number; y: number; above: boolean; }
