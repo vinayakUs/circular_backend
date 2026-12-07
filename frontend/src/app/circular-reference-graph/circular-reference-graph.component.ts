@@ -12,6 +12,16 @@ import {
   PositionedEdge, PositionedNode, ReferenceEdge, ReferenceGraph, ReferenceNode,
 } from './circular-reference-graph.models';
 
+// Panzoom stores translations before scaling. Limit each axis independently
+// so a wide, short graph can scroll horizontally and still move vertically.
+function boundedAxis(offset: number, size: number, available: number, scale: number): number {
+  const spare = available - size * scale;
+  const center = spare / 2;
+  // Allow a little movement even at exact fit. Large graphs can reach either edge.
+  const travel = spare >= 0 ? Math.min(96, spare / 2 + 24) : -spare / 2 + 24;
+  return Math.max((center - travel) / scale, Math.min(offset, (center + travel) / scale));
+}
+
 let nextGraphId = 0;
 interface GraphTooltip { title: string; detail: string; meta: string; x: number; y: number; }
 
@@ -69,6 +79,7 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
       const viewport = this.viewport.nativeElement;
       this.panzoom = Panzoom(stage, {
         canvas: true, minScale: this.minScale, maxScale: this.maxScale,
+        setTransform: () => this.renderCamera(),
         step: .28, origin: '0 0', cursor: 'grab', excludeClass: 'panzoom-exclude',
       });
       viewport.addEventListener('wheel', this.onWheel, { passive: false });
@@ -76,6 +87,7 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => {
           if (this.needsFit) this.scheduleFit();
+          else this.renderCamera();
         });
         this.resizeObserver.observe(viewport);
       }
@@ -144,6 +156,7 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
     if (this.selectedId && !this.layout.nodes.some(node => node.id === this.selectedId)) {
       this.selectedId = null;
     }
+    if (!this.needsFit) this.renderCamera();
     this.clearInspection();
     this.cdr.markForCheck();
   }
@@ -245,6 +258,22 @@ export class CircularReferenceGraphComponent implements OnChanges, AfterViewInit
     if (!this.layout.nodes.length || (event.target as Element | null)?.closest('.panzoom-exclude')) return;
     this.panzoom?.zoomWithWheel(event);
   };
+
+  private renderCamera(): void {
+    const camera = this.panzoom;
+    if (!camera || this.destroyed) return;
+    const viewport = this.viewport.nativeElement;
+    const scale = camera.getScale();
+    const pan = camera.getPan();
+    const x = boundedAxis(pan.x, this.layout.width, viewport.clientWidth, scale);
+    const y = boundedAxis(pan.y, this.layout.height, viewport.clientHeight - 28, scale);
+
+    // Clamp before painting and keep subsequent gestures anchored to the visible position.
+    if (x !== pan.x || y !== pan.y) {
+      camera.pan(x, y, { animate: false, silent: true });
+    }
+    this.stage.nativeElement.style.transform = `scale(${scale}) translate(${x}px, ${y}px)`;
+  }
 
   private readonly onCameraChange = (): void => {
     const scale = this.panzoom?.getScale() ?? 1;
