@@ -5,6 +5,229 @@ from typing import Any
 from uuid import UUID
 
 
+REFERENCE_GRAPH_SQL = """
+WITH RECURSIVE
+
+-- 1. Find the circular selected in the UI.
+root AS (
+    SELECT c.id::text AS node_id
+    FROM circulars c
+    WHERE c.id = %(root_id)s::uuid
+),
+
+-- 2. Build a lookup from normalized full_reference to circular UUID.
+catalog_references AS (
+    SELECT
+        c.id::text AS circular_uuid,
+        upper(regexp_replace(
+            c.full_reference, '[[:space:]]+', '', 'g'
+        )) AS number_key
+    FROM circulars c
+),
+
+-- 3. Normalize the number printed in each citation.
+reference_rows AS (
+    SELECT
+        r.source_circular_id::text AS source,
+        r.target_circular_id::text AS target_uuid,
+        r.target_circular_number AS printed_number,
+        r.relationship_type AS relationship,
+        nullif(
+            upper(regexp_replace(
+                r.target_circular_number, '[[:space:]]+', '', 'g'
+            )),
+            ''
+        ) AS number_key
+    FROM circular_references r
+),
+
+-- 4. Resolve the target using its stored UUID or full_reference.
+--    If it remains unresolved, give it a number-based node ID.
+resolved_references AS (
+    SELECT
+        r.source,
+        coalesce(
+            r.target_uuid,
+            catalog.circular_uuid,
+            'number:' || r.number_key
+        ) AS target,
+        r.printed_number,
+        r.relationship,
+        CASE
+            WHEN r.target_uuid IS NOT NULL THEN 'uuid'
+            WHEN catalog.circular_uuid IS NOT NULL THEN 'full_reference'
+            ELSE 'unresolved'
+        END AS matched_by
+    FROM reference_rows r
+    LEFT JOIN catalog_references catalog
+        ON r.target_uuid IS NULL
+       AND catalog.number_key = r.number_key
+    WHERE r.target_uuid IS NOT NULL
+       OR r.number_key IS NOT NULL
+),
+
+-- 5. Keep one edge per source, target, and relationship.
+edges AS (
+    SELECT DISTINCT ON (source, target, relationship)
+        source,
+        target,
+        relationship,
+        matched_by
+    FROM resolved_references
+    ORDER BY
+        source,
+        target,
+        relationship,
+        CASE matched_by
+            WHEN 'uuid' THEN 1
+            WHEN 'full_reference' THEN 2
+            ELSE 3
+        END
+),
+
+-- 6. Select the requested directions and build the moves for each one.
+directions AS (
+    SELECT d.direction
+    FROM (VALUES ('incoming'), ('outgoing')) AS d(direction)
+    WHERE %(direction)s IN ('both', d.direction)
+),
+
+steps AS (
+    SELECT DISTINCT
+        d.direction,
+        CASE d.direction
+            WHEN 'outgoing' THEN e.source ELSE e.target
+        END AS from_node,
+        CASE d.direction
+            WHEN 'outgoing' THEN e.target ELSE e.source
+        END AS to_node
+    FROM edges e
+    CROSS JOIN directions d
+),
+
+-- 7. Start at the root at level 0 and follow one edge per level.
+--    With 'both', incoming and outgoing walks proceed independently.
+walk (node_id, direction, level) AS (
+    SELECT r.node_id, d.direction, 0
+    FROM root r
+    CROSS JOIN directions d
+
+    UNION
+
+    SELECT s.to_node, w.direction, w.level + 1
+    FROM walk w
+    JOIN steps s
+        ON s.from_node = w.node_id
+       AND s.direction = w.direction
+    WHERE w.level < %(depth)s
+),
+
+-- 8. Find the nearest level at which each node appears in each direction.
+node_levels AS (
+    SELECT
+        node_id,
+        min(level) FILTER (WHERE direction = 'incoming') AS incoming_level,
+        min(level) FILTER (WHERE direction = 'outgoing') AS outgoing_level
+    FROM walk
+    GROUP BY node_id
+),
+
+-- 9. Select edges followed within the requested depth.
+--    The response always displays each edge as citing → cited.
+visible_edges AS (
+    SELECT e.*
+    FROM edges e
+    WHERE EXISTS (
+        SELECT 1
+        FROM node_levels n
+        WHERE n.node_id = e.source
+          AND n.outgoing_level < %(depth)s
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM node_levels n
+        WHERE n.node_id = e.target
+          AND n.incoming_level < %(depth)s
+    )
+),
+
+-- 10. Count all direct neighbors of each visible node.
+incoming_counts AS (
+    SELECT e.target AS node_id, count(DISTINCT e.source) AS total
+    FROM edges e
+    JOIN node_levels n ON n.node_id = e.target
+    GROUP BY e.target
+),
+
+outgoing_counts AS (
+    SELECT e.source AS node_id, count(DISTINCT e.target) AS total
+    FROM edges e
+    JOIN node_levels n ON n.node_id = e.source
+    GROUP BY e.source
+),
+
+-- 11. Get a printed number to display for each unresolved node.
+stub_labels AS (
+    SELECT target, min(printed_number) AS printed_number
+    FROM resolved_references
+    WHERE matched_by = 'unresolved'
+    GROUP BY target
+),
+
+-- 12. Build the node objects for the UI.
+graph_nodes AS (
+    SELECT
+        n.node_id,
+        least(n.incoming_level, n.outgoing_level) AS level,
+        jsonb_build_object(
+            'id',              n.node_id,
+            'circular_uuid',   c.id,
+            'circular_number', coalesce(c.full_reference, stub.printed_number),
+            'title',           c.title,
+            'issuer',          c.source,
+            'issue_date',      c.issue_date,
+            'resolved',        c.id IS NOT NULL,
+            'incoming_level',  n.incoming_level,
+            'outgoing_level',  n.outgoing_level
+        )
+        || CASE WHEN %(direction)s IN ('incoming', 'both')
+            THEN jsonb_build_object('incoming_count', coalesce(ic.total, 0))
+            ELSE '{}'::jsonb
+        END
+        || CASE WHEN %(direction)s IN ('outgoing', 'both')
+            THEN jsonb_build_object('outgoing_count', coalesce(oc.total, 0))
+            ELSE '{}'::jsonb
+        END AS node
+    FROM node_levels n
+    LEFT JOIN circulars c ON c.id::text = n.node_id
+    LEFT JOIN stub_labels stub ON stub.target = n.node_id
+    LEFT JOIN incoming_counts ic ON ic.node_id = n.node_id
+    LEFT JOIN outgoing_counts oc ON oc.node_id = n.node_id
+)
+
+SELECT jsonb_build_object(
+    'root', r.node_id,
+    'nodes', coalesce((
+        SELECT jsonb_agg(g.node ORDER BY g.level, g.node_id)
+        FROM graph_nodes g
+    ), '[]'::jsonb),
+    'edges', coalesce((
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'source',       e.source,
+                'target',       e.target,
+                'relationship', e.relationship,
+                'matched_by',   e.matched_by
+            )
+            ORDER BY e.source, e.target, e.relationship
+        )
+        FROM visible_edges e
+    ), '[]'::jsonb)
+) AS graph
+FROM root r;
+"""
+
+
 @dataclass(slots=True)
 class CircularReference:
     """Input payload for an outgoing reference edge."""
@@ -227,3 +450,26 @@ class CircularReferenceRepository:
                 for src, tgt, rel in cursor.fetchall()
             ]
         return edges
+
+    def fetch_reference_graph(self, *, root_id, direction: str, depth: int):
+
+        params = {
+            "root_id": str(root_id),
+            "direction": direction,
+            "depth": depth,
+        }
+
+        with self.db_pool.acquire() as conn, conn.transaction():
+            with conn.cursor() as cursor:
+                cursor.execute(REFERENCE_GRAPH_SQL, params)
+                row = cursor.fetchone()
+
+        if row is None:
+            return None
+        depth_reached, nodes, edges = row
+        return {
+            "depth_reached": depth_reached,
+            "nodes": nodes,
+            "edges": edges,
+        }
+
