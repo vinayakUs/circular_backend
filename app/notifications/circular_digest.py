@@ -1,9 +1,4 @@
-"""
-Circular digest fan-out — one email per opted-in user per cadence carrying
-their persona's upcoming deadlines (T..T+window IST). The email is a carrier
-for sections that grow over time; deadlines is the first. Delivery is the
-outbox worker's job; this module only snapshots into notification_outbox.
-"""
+"""Queue daily and weekly deadlines digests for subscribed users."""
 from __future__ import annotations
 
 import logging
@@ -79,8 +74,6 @@ def run_circular_digest(
                 channel="EMAIL",
                 template="circular_digest.html",
                 params={
-                    # Subject lives in params — the outbox table has no subject
-                    # column; the worker reads params["subject"].
                     "subject": f"Your {cadence} circular digest — CircularHub",
                     "base_url": Config.FRONTEND_BASE_URL,
                     "persona_label": _persona_label(persona_slug),

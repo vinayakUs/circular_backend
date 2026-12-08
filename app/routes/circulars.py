@@ -1,13 +1,6 @@
-"""
-Circular routes: list, lookup, content (PDF), summary, signatories,
-BM25 / BM25v2 / hybrid search, and RAG-augmented answers.
-
-The hybrid search endpoint consumes the shared ``rag_generator`` passed in
-from ``create_app()``; everything else is self-contained.
-"""
+"""Browse, search, and retrieve circulars and their documents."""
 from __future__ import annotations
 
-import json
 import logging
 import re
 from datetime import date
@@ -16,8 +9,8 @@ from typing import Any
 from uuid import UUID
 
 from elastic_transport import ConnectionTimeout
-from flask import request, send_file
-
+from flask import jsonify, request, send_file
+from app.services.circular_graph_service import CircularGraphService
 from app.dto.circular_dto import CircularListResponseDTO, CircularSummaryDTO, SignatoryDTO
 from app.dto.search_result_dto import search_hit_to_dict
 from app.routes._helpers import serialize_circular_record, _parse_iso_date
@@ -30,7 +23,6 @@ logger = logging.getLogger(__name__)
 
 
 def register_routes(app, *, rag_generator) -> None:
-    # ── counts ──────────────────────────────────────────────────
     @app.get("/api/circulars/counts")
     def get_circular_counts():
         db_client = get_postgres_client()
@@ -44,7 +36,6 @@ def register_routes(app, *, rag_generator) -> None:
             "total": nse_count + sebi_count,
         }
 
-    # ── single-record lookup (by UUID) ──────────────────────────
     @app.get("/api/circulars/record/<uuid:record_id>")
     def get_circular_details(record_id):
         db_client = get_postgres_client()
@@ -55,7 +46,6 @@ def register_routes(app, *, rag_generator) -> None:
             return {"error": "Circular not found.", "record_id": str(record_id)}, 404
         return serialize_circular_record(record)
 
-    # ── text lookup (by circular_id / full_reference / title) ───
     @app.get("/api/circulars/lookup")
     def lookup_circulars():
         raw_q = request.args.get("q", "").strip()
@@ -79,9 +69,7 @@ def register_routes(app, *, rag_generator) -> None:
                 )
             }, 400
 
-        # ── Optional narrowing ──────────────────────────────────────
-        # Reuses _parse_iso_date from _helpers.
-        # Supports repeated parameters: ?source=NSE&source=SEBI
+        # The source parameter can be repeated.
 
         raw_sources = [
             value.strip().upper()
@@ -130,7 +118,7 @@ def register_routes(app, *, rag_generator) -> None:
                 "error": "applicable_to_nse must be 'true' or 'false'."
             }, 400
 
-        # Free text — deliberately unvalidated, matching list_circulars.
+        # Accept free-text departments as in the circular list.
         department = request.args.get("department", "").strip() or None
 
         db_client = get_postgres_client()
@@ -176,7 +164,6 @@ def register_routes(app, *, rag_generator) -> None:
         }
 
 
-    # ── PDF content stream ──────────────────────────────────────
     @app.get("/api/circulars/<uuid:record_id>/content")
     def get_circular_content(record_id):
         db_client = get_postgres_client()
@@ -194,7 +181,7 @@ def register_routes(app, *, rag_generator) -> None:
                 "record_id": str(record_id),
             }, 404
 
-        # Use the circular number rather than the storage object's basename.
+        # Use the circular number as the PDF filename for both storage backends.
         circular_number = (record.full_reference or record.circular_id or str(record_id)).strip()
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", circular_number).strip("._-")
         filename = f"{safe_name[:180].rstrip('._-') or record_id}.pdf"
@@ -218,7 +205,6 @@ def register_routes(app, *, rag_generator) -> None:
                 download_name=filename,
             )
 
-        # Local PDFs use the same visible filename as S3 PDFs.
         return send_file(
             file_path,
             mimetype=asset.mime_type or "application/pdf",
@@ -226,7 +212,7 @@ def register_routes(app, *, rag_generator) -> None:
             download_name=filename,
         )
 
-    # ── search endpoints ────────────────────────────────────────
+    # Search endpoints
     @app.post("/api/circulars/search/bm25")
     def search_circulars_bm25():
         body = request.get_json() or {}
@@ -280,7 +266,7 @@ def register_routes(app, *, rag_generator) -> None:
         return {
             "query": query,
             "strategy": strategy,
-            "results": [search_hit_to_dict(result, query) for result in results],
+            "results": [search_hit_to_dict(result) for result in results],
         }
 
     @app.post("/api/circulars/search/bm25v2")
@@ -307,13 +293,7 @@ def register_routes(app, *, rag_generator) -> None:
             results = get_es_client().search_bm25_v2(
                 query, source=raw_source or None, sort=sort,match_mode=match_mode
                 )
-            if results:
-                pass
-                # logger.info(
-                #     "BM25v2 first result (pretty):\n%s",
-                #     json.dumps(results[0], indent=2, ensure_ascii=False, default=str),
-                # )
-            else:
+            if not results:
                 logger.info("BM25v2 returned 0 hits: query=%r", query)
         except ConnectionTimeout:
             logger.warning("BM25v2 search timeout: query=%r", query)
@@ -333,7 +313,7 @@ def register_routes(app, *, rag_generator) -> None:
             "source": raw_source or None,
             "sort": sort,
             "match_mode": match_mode,
-            "results": [search_hit_to_dict(result, query) for result in results],
+            "results": [search_hit_to_dict(result) for result in results],
         }
 
     @app.post("/api/circulars/search/hybrid")
@@ -410,14 +390,13 @@ def register_routes(app, *, rag_generator) -> None:
             return {
                 "query": query,
                 "strategy": strategy,
-                "results": [search_hit_to_dict(result, query) for result in results],
+                "results": [search_hit_to_dict(result) for result in results],
                 "rag_error": str(e),
             }
 
 
 
 
-    # ── paginated list ──────────────────────────────────────────
     @app.get("/api/circulars")
     def list_circulars():
         raw_limit = request.args.get("limit", "20").strip()
@@ -433,8 +412,7 @@ def register_routes(app, *, rag_generator) -> None:
         except ValueError:
             return {"error": "offset must be a non-negative integer."}, 400
 
-        # Repeated ?source=NSE&source=SEBI, matching /api/circulars/lookup.
-        # No ALL sentinel — an absent param already means "no filter".
+        # Repeat the source parameter to filter by multiple sources.
         raw_sources = [
             s.strip().upper()
             for s in request.args.getlist("source")
@@ -491,9 +469,7 @@ def register_routes(app, *, rag_generator) -> None:
         db_client = get_postgres_client()
         repository = CircularRepository(db_pool=db_client.get_pool())
 
-        # Default False — every record (active + superseded) is returned so
-        # callers can build a version history. Set ?active_only=true on the
-        # request to hide superseded rows from user-facing list views.
+        # Include superseded records by default so callers can build a version history.
         active_only = (
             request.args.get("active_only", "false").strip().lower() == "true"
         )
@@ -545,7 +521,6 @@ def register_routes(app, *, rag_generator) -> None:
         )
         return response.model_dump()
 
-    # ── distinct departments for the list-page dropdown ────────
     @app.get("/api/circulars/departments")
     def list_circular_departments():
         try:
@@ -562,7 +537,6 @@ def register_routes(app, *, rag_generator) -> None:
             ],
         }
 
-    # ── summary + signatories for one circular ──────────────────
     @app.get("/api/circulars/<uuid:record_id>/summary")
     def get_circular_summary(record_id):
         from ingestion.repository.summary_repository import SummaryRepository
@@ -590,16 +564,24 @@ def register_routes(app, *, rag_generator) -> None:
             ]
         }
 
-    # ── reference graph (full reachable neighborhood) ──────────
-    @app.get("/api/circulars/<uuid:record_id>/reference-graph")
-    def get_circular_reference_graph(record_id):
-        """Return the full reachable reference graph (nodes + links) for the
-        given circular. Walks both outgoing and incoming edges, no depth cap,
-        cycle-safe (PostgreSQL recursive CTEs)."""
-        from app.services.reference_graph_service import ReferenceGraphService
-        db_client = get_postgres_client()
-        service = ReferenceGraphService(db_client.get_pool())
-        graph = service.get_reference_graph(record_id)
+    @app.get("/api/circulars/<uuid:record_id>/references")
+    def get_circular_references(record_id):
+        direction = request.args.get("direction", "both")
+        if direction not in {"incoming", "outgoing", "both"}:
+            return {"error": "direction must be incoming, outgoing, or both"}, 400
+
+        try:
+            depth = int(request.args.get("depth", "1"))
+        except ValueError:
+            return {"error": "depth must be an integer from 1 to 5"}, 400
+
+        if not 1 <= depth <= 5:
+            return {"error": "depth must be an integer from 1 to 5"}, 400
+
+        service = CircularGraphService(get_postgres_client().get_pool())
+        graph = service.get_reference_levels(record_id, direction, depth)
+
         if graph is None:
-            return {"error": "Circular not found.", "record_id": str(record_id)}, 404
+            return {"error": "Circular not found"}, 404
+
         return graph

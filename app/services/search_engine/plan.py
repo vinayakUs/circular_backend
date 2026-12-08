@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.services.search_engine.dates import resolve_dates
 from app.services.search_engine.settings import ALLOWED_ISSUERS, ISSUER_ALIASES
-from app.services.search_engine.textutil import content_tokens
+from app.services.search_engine.textutil import content_tokens, message_text
 
 logger = logging.getLogger(__name__)
 
@@ -97,11 +97,6 @@ def regex_precheck(q: str) -> dict[str, Any] | None:
     return raw
 
 
-def _message_text(msg: Any) -> str:
-    c = msg.content
-    return c if isinstance(c, str) else "".join(b.get("text", "") for b in c if isinstance(b, dict))
-
-
 @traceable(name="llm_extract", run_type="chain")
 def llm_extract(llm: Any, q: str) -> dict[str, Any]:
     """``llm`` must already be bound to the QueryPlan tool (forced)."""
@@ -114,7 +109,7 @@ def llm_extract(llm: Any, q: str) -> dict[str, Any]:
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 continue
-        m = re.search(r"\{.*\}", _message_text(msg), re.S)  # salvage JSON if the model replied in text
+        m = re.search(r"\{.*\}", message_text(msg), re.S)  # salvage JSON if the model replied in text
         if m:
             try:
                 return QueryPlan(**json.loads(m.group(0))).model_dump()

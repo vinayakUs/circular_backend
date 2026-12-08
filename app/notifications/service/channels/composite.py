@@ -1,16 +1,4 @@
-"""CompositeNotificationChannel — a NotificationChannel made of channels.
-
-Holds a named registry of child channels and delegates each request to
-the child whose name matches request.channel. Implements the same
-NotificationChannel ABC so callers (NotificationService) treat it as
-a single channel — they don't know or care how many children exist.
-
-Why a composite (not a dict passed to the service):
-    The service holds ONE NotificationChannel field. The composite IS
-    that field. The service calls .supports() and .send() polymorphically.
-    It never iterates children, never knows names exist, never branches
-    on "email vs sms". All the lookup logic lives here.
-"""
+"""Route notification requests to a registered channel by name."""
 from __future__ import annotations
 
 import logging
@@ -59,12 +47,7 @@ class CompositeNotificationChannel(NotificationChannel):
         request: NotificationRequest,
         rendered: RenderedPayload,
     ) -> DeliveryResult:
-        """Route to the child whose name matches request.channel.
-
-        If no child is registered for that name, returns a structured
-        DeliveryResult.fail with error_code='unknown_channel' — never
-        raises (per NotificationChannel ABC contract).
-        """
+        """Dispatch by channel name and return an unknown_channel result for unregistered names."""
         child = self._channels.get(request.channel)
         if child is None:
             logger.warning(

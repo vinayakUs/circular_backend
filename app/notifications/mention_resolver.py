@@ -1,8 +1,4 @@
-"""
-Resolve parsed mentions → concrete (user_id, email) recipients.
-
-DB-only; uses existing UsersRepository + PropertiesRepository.
-"""
+"""Resolve user and department mentions to email recipients."""
 from __future__ import annotations
 
 from typing import Any

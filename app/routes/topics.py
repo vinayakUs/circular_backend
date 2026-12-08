@@ -1,9 +1,4 @@
-"""
-Topics routes: per-user notification topic CRUD.
-
-All endpoints are user-scoped via g.user_db_id — a user can only ever
-see or touch their own topics.
-"""
+"""Manage notification topics for the authenticated user."""
 from __future__ import annotations
 
 from flask import g, request

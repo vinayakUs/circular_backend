@@ -1,8 +1,4 @@
-"""Auth cookie ownership.
-
-The only module that writes or clears auth cookies, so set and clear always
-use matching path/domain — a mismatch there makes the browser keep the cookie.
-"""
+"""Set and clear session cookies using matching browser attributes."""
 from __future__ import annotations
 
 from flask import request
@@ -29,16 +25,14 @@ def refresh_max_age() -> int:
 
 
 def csrf_max_age() -> int:
-    """Tracks the refresh window, not the access window: the CSRF token
-    rotates with the token pair, so an access-scale expiry would leave the
-    client holding a dead value in the gap between refreshes."""
+    """Keep the CSRF cookie valid for the lifetime of the refresh cookie."""
     return refresh_max_age()
 
 
 def _attrs() -> dict:
     return {
         "path": COOKIE_PATH,
-        # Empty config means host-only: omit the Domain attribute entirely.
+        # An empty domain sets a host-only cookie.
         "domain": Config.COOKIE_DOMAIN or None,
         "secure": Config.COOKIE_SECURE,
         "samesite": Config.COOKIE_SAMESITE,
@@ -61,9 +55,7 @@ def set_auth_cookies(
         REFRESH_TOKEN_COOKIE, refresh_token,
         httponly=True, max_age=refresh_max_age(), **_attrs(),
     )
-    # Readable by JS on purpose: the SPA must echo this value back in the
-    # X-CSRF-Token header (double-submit). Safe to expose — it is not a
-    # credential, and a stolen value is useless without the auth cookies.
+    # The browser client reads this cookie to set the X-CSRF-Token header.
     response.set_cookie(
         CSRF_TOKEN_COOKIE, csrf_token,
         httponly=False, max_age=csrf_max_age(), **_attrs(),

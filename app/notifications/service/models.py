@@ -1,10 +1,4 @@
-"""Value objects for the notification subsystem.
-
-These are the data structures that flow across the public API boundary:
-
-Frozen dataclasses with `slots` — immutable, hashable, memory-efficient.
-No behavior lives here; construction and validation only.
-"""
+"""Data models for notification requests, rendered payloads, and delivery results."""
 
 from __future__ import annotations
 
@@ -20,14 +14,7 @@ Channel = Literal["email", "sms"]
 
 @dataclass(frozen=True, slots=True)
 class NotificationRequest:
-    """What a caller hands to NotificationService.send().
-
-    Immutable so callers cannot mutate a request mid-flight between the
-    validate → render → dispatch → log pipeline.
-
-    `recipients` is a tuple so the same shape carries one address (MFA OTP)
-    or many (circular fan-out). Channels fan out per-recipient as needed.
-    """
+    """A request to render and deliver a template to one or more recipients."""
     channel: Channel
     recipients: tuple[str, ...]
     template_name: str
@@ -48,12 +35,7 @@ class NotificationRequest:
 
 @dataclass(frozen=True, slots=True)
 class RenderedPayload:
-    """Output of a renderer; input to a channel.
-
-    Channels don't know about templates; they consume this fully-prepared
-    payload. Subject may be None for SMS; body_html may be None for SMS
-    or for text-only email templates.
-    """
+    """Rendered text with optional HTML and subject."""
     body_text: str
     body_html: str | None = None
     subject: str | None = None
@@ -67,17 +49,9 @@ class RenderedPayload:
 
 @dataclass(frozen=True, slots=True)
 class DeliveryResult:
-    """What a channel returns and what NotificationService.send() returns.
+    """The outcome and timing of a delivery attempt.
 
-    NO EXCEPTIONS cross this boundary. Every failure mode — transport error,
-    auth failure, recipient refused, timeout, unknown channel — is encoded
-    as success=False plus an error_code string.
-
-    Callers pattern-match on (success, error_code) instead of try/except.
-
-    `recipients` is a tuple so single-recipient (MFA) and multi-recipient
-    (circular fan-out) deliveries share one shape — audit/logs always
-    know exactly who was targeted.
+    A failed result carries an error code. Recipients identify the intended targets.
     """
     success: bool
     channel: str
@@ -113,8 +87,7 @@ class DeliveryResult:
         latency_ms: int,
         provider_message_id: str | None = None,
     ) -> "DeliveryResult":
-        """Build a success result. Use this rather than the constructor directly
-        so success=True is enforced."""
+        """Create a successful delivery result."""
         return cls(
             success=True,
             channel=channel,
@@ -135,8 +108,7 @@ class DeliveryResult:
         delivered_at: datetime,
         latency_ms: int = 0,
     ) -> "DeliveryResult":
-        """Build a failure result. Use this rather than the constructor directly
-        so error_code is enforced when success=False."""
+        """Create a failed delivery result with an error code."""
         return cls(
             success=False,
             channel=channel,

@@ -1,8 +1,4 @@
-"""
-Admin routes: provisioning users into departments + per-user detail lookup.
-
-All endpoints require authentication.
-"""
+"""Authenticated routes for user provisioning and lookup."""
 from __future__ import annotations
 
 from flask import g, request
@@ -41,38 +37,28 @@ def register_routes(app) -> None:
     @app.post("/api/admin/departments/<uuid:dept_id>/users")
     @require_auth
     def add_user_to_department(dept_id):
-        """Add a user to a department.
-
-        Body: { user_id, email?, name?, phone_e164? }
-          • user_id    — required, LDAP uid
-          • email      — optional, stored in users.email (nullable)
-          • name       — optional, stored in users.name (nullable)
-          • phone_e164 — optional, E.164 phone stored in users.phone_e164 (nullable)
-        """
+        """Add a user by LDAP ID, with optional name, email, and E.164 phone number."""
         body = request.get_json() or {}
         user_id = body.get("user_id", "").strip()
         email = body.get("email")
         name = body.get("name")
         phone_e164 = body.get("phone_e164")
-        created_by = g.current_user  # Use authenticated user automatically
+        created_by = g.current_user
 
         if not user_id:
             return {"error": "user_id is required"}, 400
 
-        # Normalise empty strings to None so empty inputs don't write empty
-        # strings to the DB columns.
+        # Store blank optional fields as NULL.
         email_clean = (email or "").strip() or None
         name_clean = (name or "").strip() or None
         phone_clean = (phone_e164 or "").strip() or None
 
-        # Validate email format if provided.
         if email_clean and "@" not in email_clean:
             return {"error": "Invalid email format"}, 400
 
         db_client = get_postgres_client()
         repository = UsersRepository(db_pool=db_client.get_pool())
 
-        # Verify department exists
         props_repo = PropertiesRepository(db_pool=db_client.get_pool())
         dept = props_repo.get_by_id(dept_id)
         if dept is None:

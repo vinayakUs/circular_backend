@@ -1,9 +1,4 @@
-"""
-Mention fan-out at comment time — enqueue one outbox job per mentioned
-recipient. Delivery (render + send) is the outbox worker's job; this module
-only snapshots the email into notification_outbox inside the comment's
-transaction, so a saved comment and its notifications commit together.
-"""
+"""Queue mention notifications in the same transaction as the comment."""
 from __future__ import annotations
 
 from typing import Any, Sequence
@@ -18,11 +13,7 @@ def on_comment_mentioned(
     recipients: Sequence[MentionRecipient],
     outbox: Any,
 ) -> int:
-    """Enqueue EMAIL jobs for one comment's mentions.
-
-    Runs on the caller's cursor/transaction (caller owns the commit).
-    Returns the number of jobs enqueued.
-    """
+    """Queue email jobs for the comment's mentions using the caller's transaction."""
     if not recipients:
         return 0
 
@@ -54,8 +45,6 @@ def on_comment_mentioned(
             channel="EMAIL",
             template="mention_notification.html",
             params={
-                # Subject lives in params — the outbox table has no subject
-                # column; the worker reads params["subject"].
                 "subject": (
                     f"You were mentioned in a comment by @{comment.author_user_id}"
                 ),

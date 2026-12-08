@@ -1,5 +1,1 @@
-"""Natural-language search over circulars.
-
-Pipeline: parse_query -> run_query -> (summarize | phrase_summarize | agent loop) -> compose.
-Entry points: ``SearchEngine`` (graph.py) and the CLI (``python -m app.services.search_engine``).
-"""
+"""Natural-language circular search and its command-line entry point."""

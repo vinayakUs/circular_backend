@@ -1,7 +1,4 @@
-"""MfaPendingTokenService — manages MFA pending-token lifecycle.
-
-Issued after /login (captcha+password+DB-row success), consumed at /mfa/verify.
-"""
+"""Manage pending tokens between password login and MFA verification."""
 from __future__ import annotations
 
 import hashlib

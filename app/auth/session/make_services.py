@@ -1,8 +1,4 @@
-"""Session composition root.
-
-The only file that imports concrete session classes, mirroring
-app/auth/mfa/make_services.py.
-"""
+"""Build and cache the PostgreSQL-backed refresh token service."""
 from __future__ import annotations
 
 import logging

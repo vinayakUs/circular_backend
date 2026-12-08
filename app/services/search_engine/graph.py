@@ -16,6 +16,7 @@ from app.services.search_engine.coverage import document_passages
 from app.services.search_engine.grounding import collect_evidence, grounded_lines
 from app.services.search_engine.plan import QueryPlan, extract_phrases, parse_query_text
 from app.services.search_engine.settings import MAX_STEPS
+from app.services.search_engine.textutil import message_text
 from app.services.search_engine.tools import build_tools, compact
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,6 @@ class SearchEngine:
         self.summary_llm = models.summary
         self.graph = self._build()
 
-    # ── public ──────────────────────────────────────────────────
     def run(self, query: str, tags: list[str] | None = None) -> dict[str, Any]:
         return self.graph.invoke({"query": query}, config={
             "run_name": "circular_search", 
@@ -69,7 +69,6 @@ class SearchEngine:
             "callbacks": [CallbackHandler()]
             })
 
-    # ── nodes ───────────────────────────────────────────────────
     def parse_query(self, state: State) -> dict:
         plan = parse_query_text(state["query"], self.parser_llm, self.date_model)
         if plan.get("date_phrase") and not plan["dates"]:
@@ -158,7 +157,7 @@ class SearchEngine:
                 HumanMessage(content=f"Query: {plan.get('understood_as') or state['query']}\n\nPassages:\n{ctx}")])
         except Exception as e:  # noqa: BLE001
             return {"answer": None, "sources": [], "warnings": [f"summary failed: {type(e).__name__}"]}
-        text, sources, warnings = self._finalize(ans.message_text(msg), {p["circular_id"] for p in passages})
+        text, sources, warnings = self._finalize(message_text(msg), {p["circular_id"] for p in passages})
         if text and not sources and "not" not in text.lower():
             warnings.append("summary had no valid citations; removed")
             text = None
@@ -187,7 +186,7 @@ class SearchEngine:
                 HumanMessage(content=f"Phrase: {quoted}\n\nSnippets:\n" + "\n\n".join(ctx))])
         except Exception as e:  # noqa: BLE001
             return {"warnings": [f"phrase summary failed: {type(e).__name__}"]}
-        text, sources, warnings = self._finalize(ans.message_text(msg), {h["circular_id"] for h in wide},
+        text, sources, warnings = self._finalize(message_text(msg), {h["circular_id"] for h in wide},
                                                  order=[h["circular_id"] for h in wide])
         if text and not re.search(r"\[\d+\]", text):
             warnings.append("phrase summary had no valid citations; removed")
@@ -309,7 +308,7 @@ class SearchEngine:
         )
         msg = self.summary_llm.invoke([SystemMessage(content=prompt), HumanMessage(
             content=json.dumps({"line": line, "records": records}, default=str))])
-        return ans.message_text(msg).strip() == "SUPPORTED"
+        return message_text(msg).strip() == "SUPPORTED"
 
     def verify(self, state: State) -> dict:
         """Grounding check: only circulars a tool actually returned may be cited; inline [id] tags become [1], [2]."""
@@ -367,7 +366,7 @@ class SearchEngine:
                 response["message"] = " ".join(parts)
         return {"response": response}
 
-    # ── assembly ────────────────────────────────────────────────
+    # Graph assembly
     def _build(self) -> Any:
         g = StateGraph(State)
         for name in ("parse_query", "prefetch_phrases", "run_query", "summarize", "phrase_summarize", "agent", "tools_node", "verify", "compose"):

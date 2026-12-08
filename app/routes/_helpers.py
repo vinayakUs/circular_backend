@@ -1,14 +1,11 @@
-"""
-Cross-cutting serializers shared by route modules.
-
-Anything reused across modules (e.g. record → dict) lives here so that
-individual route files stay self-contained.
-"""
+"""Shared route parsing and serialization."""
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import date
 from typing import Any, Optional
+from uuid import UUID
 
 
 def serialize_circular_record(record: Any) -> dict[str, Any]:
@@ -27,30 +24,75 @@ def serialize_circular_record(record: Any) -> dict[str, Any]:
     }
 
 
-def serialize_circular_asset(asset: Any) -> dict[str, Any]:
-    return {
-        "id": str(asset.id),
-        "circular_id": str(asset.circular_id),
-        "asset_role": asset.asset_role,
-        "file_path": asset.file_path,
-        "content_hash": asset.content_hash,
-        "mime_type": asset.mime_type,
-        "archive_member_path": asset.archive_member_path,
-        "file_size_bytes": asset.file_size_bytes,
-        "created_at": asset.created_at.isoformat(),
-        "updated_at": asset.updated_at.isoformat(),
-    }
+def _parse_deadline_dates(raw_from: str, raw_to: str) -> tuple[date, date]:
+    raw_from, raw_to = raw_from.strip(), raw_to.strip()
+    if not raw_from and not raw_to:
+        raise ValueError("from and to are required (YYYY-MM-DD)")
+    if not raw_from:
+        raise ValueError("from is required (YYYY-MM-DD)")
+    if not raw_to:
+        raise ValueError("to is required (YYYY-MM-DD)")
+    try:
+        start = date.fromisoformat(raw_from)
+        end = date.fromisoformat(raw_to)
+    except ValueError as exc:
+        raise ValueError("from and to must be YYYY-MM-DD") from exc
+    if (start.isoformat(), end.isoformat()) != (raw_from, raw_to):
+        raise ValueError("from and to must be YYYY-MM-DD")
+    if end < start:
+        raise ValueError("to must be >= from")
+    return start, end
+
+
+def parse_deadline_query(
+    args: Mapping[str, str],
+) -> tuple[date, date, str | None, int | None, int]:
+    start, end = _parse_deadline_dates(args.get("from", ""), args.get("to", ""))
+    exchange_csv = args.get("exchange", "").replace(" ", "").upper() or None
+    raw_limit = args.get("limit", "").strip()
+    raw_offset = args.get("offset", "").strip()
+
+    # A blank limit returns all matching rows after the offset.
+    try:
+        limit = int(raw_limit) if raw_limit else None
+    except ValueError as exc:
+        raise ValueError("limit and offset must be integers") from exc
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be an integer of at least 1")
+
+    try:
+        offset = int(raw_offset) if raw_offset else 0
+    except ValueError as exc:
+        raise ValueError("limit and offset must be integers") from exc
+    return start, end, exchange_csv, limit, max(0, offset)
+
+
+def deadline_response(
+    rows: list[tuple[UUID, date, str, str, UUID, str]],
+    *,
+    total: int,
+    limit: int | None,
+    offset: int,
+) -> dict[str, Any]:
+    items = [
+        {
+            "id": str(item_id),
+            "date": deadline.isoformat(),
+            "title": title,
+            "exchange": source,
+            "url": f"/circular/{circular_id}",
+            "source_circular_id": str(circular_id),
+            "circular_title": circular_title,
+        }
+        for item_id, deadline, title, source, circular_id, circular_title in rows
+    ]
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 def _parse_iso_date(
     raw: Optional[str], field_name: str
 ) -> Optional[date] | tuple[dict, int]:
-    """Parse a YYYY-MM-DD string into a date, or return a (body, 400) tuple.
-
-    Returns ``None`` when ``raw`` is None/empty. Returns the
-    ``({"error": ...}, 400)`` tuple when ``raw`` is non-empty but
-    malformed, so the caller can ``return`` it directly.
-    """
+    """Parse an optional date. Return a 400 response tuple for invalid input."""
     if not raw:
         return None
     try:
@@ -60,16 +102,7 @@ def _parse_iso_date(
 
 
 def _parse_highlights(value: Any) -> list[dict]:
-    """Normalize a ``highlights`` payload to a list of dicts.
-
-    Accepts either:
-    - A JSON string (decoded via ``json.loads``).
-    - An already-parsed list (returned as-is, or ``[]`` if the list is empty/None).
-
-    Returns an empty list when ``value`` is None or missing. Other malformed
-    inputs (e.g. a non-list, non-string) bubble up as a ``json.JSONDecodeError``
-    or ``TypeError`` — the caller should catch at the request boundary.
-    """
+    """Decode JSON highlights or return the given value. Missing values default to an empty list."""
     if value is None:
         return []
     if isinstance(value, str):

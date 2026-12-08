@@ -7,10 +7,7 @@ from app.auth.mfa.generators.base import OtpGenerator
 
 
 class SecureRandomOtpGenerator(OtpGenerator):
-    """Generate `length` random digits using `secrets.choice`.
-
-    Cryptographically secure; not predictable from prior outputs.
-    """
+    """Generate random OTP digits using secrets.choice."""
 
     _DIGITS = "0123456789"
 

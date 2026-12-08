@@ -1,14 +1,4 @@
-"""Data access for the search engine: the only module that talks to Postgres and Elasticsearch.
-
-Notebook function          -> repo logic
-db_lookup                  -> CircularRepository.get_record_by_full_reference / get_record_by_circular_id
-db_filter                  -> SQL on circulars (id list) + CircularRepository.get_records_by_ids
-db_search (title)          -> ElasticsearchClient._build_v2_title_query (+ collapse on circular_db_id)
-db_chunk_search            -> ElasticsearchClient.search(strategy="hybrid")
-db_chunks_for              -> ES terms query on circular_id ordered by chunk_index
-db_phrase_search           -> ES match_phrase candidates, then regex verification on the raw text
-short_summary              -> SummaryRepository.get_summary_text (S3), optional
-"""
+"""Retrieve circulars from PostgreSQL, passages from Elasticsearch, and optional summaries from S3."""
 from __future__ import annotations
 
 import logging
@@ -50,16 +40,12 @@ def _metadata(issuers: Any = (), dates: dict | None = None, circular_ids: list[s
     return meta
 
 
-def _phrase_tokens(p: str) -> list[str]:
-    return re.findall(r"[^\W_]+", p.lower())
-
-
 def phrase_regex(p: str) -> re.Pattern | None:
     """Same words in the same order; any punctuation, spacing or line break may sit between them."""
-    toks = _phrase_tokens(p)
-    if not toks:
+    tokens = re.findall(r"[^\W_]+", p.lower())
+    if not tokens:
         return None
-    return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(re.escape(t) for t in toks) + r"(?![^\W_])", re.I)
+    return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(re.escape(t) for t in tokens) + r"(?![^\W_])", re.I)
 
 
 def _snippet(text: str, s: int, e: int, chunk_index: int | None, width: int) -> dict[str, Any]:
@@ -77,7 +63,7 @@ class Retrieval:
     def __init__(self, repo: Any, es: Any, pool: Any, summary_repo: Any | None = None) -> None:
         self.repo, self.es, self.pool, self.summary_repo = repo, es, pool, summary_repo
 
-    # ── Postgres ────────────────────────────────────────────────
+    # PostgreSQL records
     @traceable(name="db_lookup", run_type="retriever")
     def lookup(self, circular_no: str) -> list[Row]:
         rec = self.repo.get_record_by_full_reference(circular_no) or self.repo.get_record_by_circular_id(circular_no)
@@ -124,7 +110,7 @@ class Retrieval:
             if text:
                 r["short_summary"] = text[:600]
 
-    # ── Elasticsearch: titles ───────────────────────────────────
+    # Title search
     @traceable(name="db_search", run_type="retriever")
     def title_search(self, clean_query: str, issuers: Any = (), dates: dict | None = None,
                      limit: int = 10) -> tuple[list[Row], dict[str, Any]]:
@@ -160,7 +146,7 @@ class Retrieval:
         return out, {"weak": weak, "top_coverage": round(top["coverage"], 2),
                      "reason": "low title/keyword match" if weak else "ok"}
 
-    # ── Elasticsearch: passages ─────────────────────────────────
+    # Passage search
     @traceable(name="db_chunk_search", run_type="retriever")
     def chunk_search(self, query: str, issuers: Any = (), dates: dict | None = None,
                      circular_ids: list[str] | None = None, limit: int = 6, per_circular: int = 2) -> list[Row]:
@@ -207,14 +193,15 @@ class Retrieval:
             out.append({**r, "text": d.chunk_text, "chunk_index": d.chunk_index, "page": None, "score": None})
         return out
 
-    # ── Exact phrases ───────────────────────────────────────────
+    # Exact phrase search
     @traceable(name="db_phrase_search", run_type="retriever")
     def phrase_search(self, phrases: list[str], issuers: Any = (), dates: dict | None = None,
                       circular_ref: str | None = None, topic: str = "", limit: int = 20,
                       max_snippets: int = 3, width: int = 110) -> tuple[list[Row], dict[str, Any]]:
-        """All phrases must appear (title or body). ES finds candidates (stemmed, so looser than we want);
-        every candidate is re-checked with a regex over the original text, so nothing shows without a real match.
-        Limitation: a phrase split across two chunks is not found."""
+        """Find circulars that contain every phrase in a title or passage.
+
+        Verify Elasticsearch candidates against the original text. Each match must fit within one chunk.
+        """
         pats = [(p, rx) for p in phrases if (rx := phrase_regex(p))]
         if not pats:
             return [], {}

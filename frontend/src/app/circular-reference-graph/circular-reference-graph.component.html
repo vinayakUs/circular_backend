@@ -1,0 +1,89 @@
+<section class="reference-section" aria-label="Circular reference graph">
+  <header class="graph-header">
+    <h2>Reference Graph</h2>
+    <div class="direction-controls" role="group" aria-label="Reference direction">
+      @for (option of directionOptions; track option) {
+        <button type="button" [class.current]="direction === option"
+          [attr.aria-pressed]="direction === option" (click)="setDirection(option)">{{ directionLabel(option) }}</button>
+      }
+    </div>
+  </header>
+  <div class="graph-frame">
+    <div #viewport class="graph-viewport" (keydown.escape)="clearInspection()">
+      <div #stage class="graph-stage" [style.width.px]="layout.width" [style.height.px]="layout.height">
+        <svg class="graph-edges" [attr.width]="layout.width" [attr.height]="layout.height"
+          aria-label="Circular relationships">
+          <defs>
+            <marker [attr.id]="markerId" viewBox="0 0 8 8" refX="7" refY="4"
+              markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M0 0 L8 4 L0 8 Z" class="arrow-head" />
+            </marker>
+          </defs>
+          @for (edge of layout.edges; track edge.key) {
+            <g class="edge panzoom-exclude" tabindex="0" role="button"
+              [attr.aria-label]="edge.relationship + ' relationship, inspect for details'"
+              (pointerenter)="inspectEdge(edge, $event)" (pointerleave)="clearInspection()"
+              (focus)="inspectEdge(edge, $event)" (blur)="clearInspection()"
+              (click)="inspectEdge(edge, $event)" (keydown.enter)="inspectEdge(edge, $event)">
+              <path class="edge-line" [attr.d]="edge.path" [class.lit]="isEdgeLit(edge)"
+                [class.quiet]="(hoveredNode || hoveredEdge) && !isEdgeLit(edge)"
+                [attr.marker-end]="'url(#' + markerId + ')'" />
+              <path class="edge-hit" [attr.d]="edge.path" />
+            </g>
+          }
+        </svg>
+        @for (node of layout.nodes; track node.id) {
+          @let source = sources.get(node.id) || 'Other';
+          <button [style.--node-color]="colors[source]" type="button" class="point panzoom-exclude" [class.root]="node.id === circularId"
+            [class.branch]="node.expandable.length" [class.collapsed]="node.expandable.length && !node.expanded"
+            [class.unresolved]="!node.resolved" [class.active]="isNodeLit(node.id) || selectedId === node.id"
+            [class.pending]="expanding.has(node.id)" [style.left.px]="node.x" [style.top.px]="node.y"
+            [attr.aria-label]="source + ' · ' + label(node) + ' · ' + (node.title || 'Unknown title')"
+            [attr.aria-expanded]="node.expandable.length ? node.expanded : null"
+            [attr.aria-busy]="expanding.has(node.id)"
+            (pointerenter)="inspectNode(node, $event)" (pointerleave)="clearInspection()"
+            (focus)="inspectNode(node, $event)" (blur)="clearInspection()" (click)="toggleNode(node)">
+            <span>{{ label(node) }}</span>
+          </button>
+        }
+      </div>
+      @if (loading || error || !layout.nodes.length) {
+        <div class="graph-status panzoom-exclude" role="status">
+          @if (loading) { <span>Loading references…</span> }
+          @else if (error) { <span>{{ error }}</span><button type="button" (click)="load()">Retry</button> }
+          @else { <span>No reference graph available.</span> }
+        </div>
+      } @else if (layout.nodes.length === 1 && !layout.edges.length && !layout.nodes[0].expandable.length) {
+        <div class="no-references">No relationships found for this circular in the selected direction.</div>
+      }
+      @if (tooltip; as tip) {
+        <div class="graph-tooltip" role="tooltip" [style.margin-left.px]="tip.x"
+          [style.--anchor-y]="tip.y + 'px'" [class.above]="tip.above">
+          <strong>{{ tip.title }}</strong><small>{{ tip.detail }}</small><small>{{ tip.meta }}</small>
+        </div>
+      }
+      <div class="graph-tools panzoom-exclude" role="group" aria-label="Graph view">
+        <button type="button" aria-label="Zoom out" [disabled]="!layout.nodes.length || scale <= minScale" (click)="zoomOut()">−</button>
+        <button type="button" aria-label="Zoom in" [disabled]="!layout.nodes.length || scale >= maxScale" (click)="zoomIn()">+</button>
+        <button type="button" [disabled]="!layout.nodes.length" (click)="fitGraph()">Fit</button>
+      </div>
+    </div>
+    @if (legend.length) {
+      <div class="source-legend">
+        @for (source of legend; track source) {
+          <span [style.--node-color]="colors[source]">{{ source === 'Master' ? 'Master circular' : source }}</span>
+        }
+      </div>
+    }
+    <footer class="graph-footer">
+      <span aria-live="polite">{{ layout.nodes.length }} circulars · {{ layout.edges.length }} relationships</span>
+      @if (selectedNode; as selected) {
+        @if (selected.circular_uuid && selected.circular_uuid !== circularId) {
+          <button type="button" class="open-link" (click)="openSelected()">Open selected circular ↗</button>
+        } @else if (!selected.resolved) { <span>Reference not in catalog</span> }
+      }
+      <span>Drag to pan · Click to expand or collapse</span>
+    </footer>
+    @if (expansionError) { <p class="expansion-error" role="alert">{{ expansionError }}</p> }
+  </div>
+</section>

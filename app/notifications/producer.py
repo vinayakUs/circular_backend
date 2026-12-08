@@ -1,13 +1,6 @@
-"""
-Notification producer — the single timing entry point for all scheduled
-notification jobs.
+"""Queue jobs from the notification schedule.
 
-Ops surface = one crontab line:
-    */5 * * * *  cd /root/circular_backend && .venv/bin/python -m app.notifications.producer
-
-Timing is data (SCHEDULE below) — not separate files or separate crons.
-tick() is safe to call at any frequency: every job carries a deterministic
-idempotency key, so repeated or overlapping runs cannot double-send.
+Job keys prevent duplicate entries when scheduled runs overlap or repeat.
 """
 from __future__ import annotations
 
@@ -17,10 +10,10 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from functools import partial
-from logging.handlers import TimedRotatingFileHandler
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from app.notifications._logging import configure_logging
 from app.notifications.circular_digest import run_circular_digest
 from app.notifications.matching import TopicMatcher
 from app.notifications.source_circulars import run_source_circulars
@@ -29,20 +22,16 @@ from app.notifications.outbox.notification_outbox_repository import (
     NotificationOutboxRepository,
 )
 from app.notifications.topics.user_topics_repository import UserTopicRepository
-from config import Config
 
 IST = ZoneInfo("Asia/Kolkata")
 log = logging.getLogger(__name__)
 
 
-# ── Due predicates: pure functions of the clock, no state table ───────
-
 DuePredicate = Callable[[datetime], bool]
 
 
 def daily_ist(hhmm: str) -> DuePredicate:
-    """Due between hhmm and hhmm+2h IST. The window absorbs tick jitter and
-    short outages; the idempotency key absorbs the resulting re-runs."""
+    """Match the two-hour window starting at the given time in IST."""
     start = time.fromisoformat(hhmm)
     end = (datetime.combine(datetime.min, start) + timedelta(hours=2)).time()
 
@@ -54,8 +43,7 @@ def daily_ist(hhmm: str) -> DuePredicate:
 
 
 def weekly_ist(weekday: int, hhmm: str) -> DuePredicate:
-    """Due on `weekday` (Mon=0) between hhmm and hhmm+2h IST — same jitter
-    window and idempotency absorption as daily_ist."""
+    """Match a two-hour window on the given weekday in IST. Monday is 0."""
     start = time.fromisoformat(hhmm)
     end = (datetime.combine(datetime.min, start) + timedelta(hours=2)).time()
 
@@ -67,11 +55,9 @@ def weekly_ist(weekday: int, hhmm: str) -> DuePredicate:
 
 
 def always() -> DuePredicate:
-    """Due every tick — fan-out jobs dedupe by idempotency key, not by time window."""
+    """Run on every tick. Job keys prevent duplicate entries."""
     return lambda now: True
 
-
-# ── Job registry ────────────────────────────────────────────────────
 
 @dataclass(slots=True, frozen=True)
 class Job:
@@ -92,8 +78,6 @@ SCHEDULE: list[Job] = [
         partial(run_topic_digest, alert_level="WEEKLY", window_days=10000)),
 ]
 
-
-# ── Orchestration ───────────────────────────────────────────────────
 
 def tick(now: datetime, ctx: "Ctx", *, force: bool = False) -> dict[str, int]:
     """Run every job that is due. One job failing never blocks the rest.
@@ -132,31 +116,6 @@ def build_ctx() -> Ctx:
     )
 
 
-def _setup_logging(log_file: str | None) -> None:
-    """Configure console and optional file logging."""
-    formatter = logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    )
-
-    root = logging.getLogger()
-    root.setLevel(getattr(logging, Config.LOG_LEVEL, logging.INFO))
-    root.handlers.clear()
-
-    stdout_handler = logging.StreamHandler(sys.stdout)
-    stdout_handler.setFormatter(formatter)
-    root.addHandler(stdout_handler)
-
-    if log_file:
-        file_handler = TimedRotatingFileHandler(
-            log_file,
-            when="midnight",
-            interval=1,
-            backupCount=9999,
-        )
-        file_handler.setFormatter(formatter)
-        root.addHandler(file_handler)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run due notification jobs.")
     parser.add_argument(
@@ -172,7 +131,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    _setup_logging(args.log_file)
+    configure_logging(args.log_file)
     results = tick(datetime.now(timezone.utc), build_ctx(), force=args.force)
     log.info("tick done: %s", results)
     return 1 if any(v == -1 for v in results.values()) else 0

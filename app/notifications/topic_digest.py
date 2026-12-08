@@ -1,8 +1,4 @@
-"""
-Topic digest fan-out — one outbox job per user holding a topic at the due
-cadence, carrying a snapshot of what matched. The email body is assembled
-at send time from params; the worker stays a pure renderer + sender.
-"""
+"""Queue topic digests with a snapshot of each topic's matches."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -64,8 +60,6 @@ def run_topic_digest(
                 channel="EMAIL",
                 template="topic_digest.html",
                 params={
-                    # Subject lives in params — the outbox table has no subject
-                    # column; the worker reads params["subject"].
                     "subject": (
                         f"{alert_level.title()} topic digest: {total} circular"
                         f"{'s' if total != 1 else ''} matched your topics"

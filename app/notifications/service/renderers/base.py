@@ -1,12 +1,4 @@
-"""TemplateRenderer — the Strategy interface for turning templates into payloads.
-
-A TemplateRenderer takes a template name and a variables dict, and
-produces a fully-rendered RenderedPayload (text + optional html +
-optional subject) ready to be handed to a channel.
-
-The renderer does NOT know about delivery. Channels do not know about
-templates.
-"""
+"""Interface for rendering notification templates."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -31,21 +23,9 @@ class TemplateRenderer(ABC):
         template_name: str,
         variables: Mapping[str, Any],
     ) -> RenderedPayload:
-        """Render the named template with the given variables.
+        """Render the template with its variables into a payload.
 
-        Returns:
-            A RenderedPayload with body_text (and optionally body_html
-            and subject) populated.
-
-        Raises:
-            TemplateNotFound: if template_name does not exist.
-            TemplateRenderError: if variable substitution fails.
-
-        Note: renderers ARE allowed to raise. Rendering is a pure,
-        side-effect-free step — it reads a template file and substitutes
-        variables, nothing more. If it fails, no SMTP connection has
-        been opened and no HTTP request has been made, so raising
-        leaves no partial state behind. NotificationService catches
-        these and returns DeliveryResult.fail.
+        Raise TemplateNotFound for a missing template or TemplateRenderError
+        if rendering fails. The notification service handles these errors before dispatch.
         """
         ...

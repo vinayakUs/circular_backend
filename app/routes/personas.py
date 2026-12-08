@@ -1,9 +1,4 @@
-"""Personas routes — list personas, fetch deadlines and circulars per persona.
-
-GET /api/personas                  — list all personas with filter definitions
-GET /api/personas/<slug>/deadlines — fetch action_item deadlines for a persona
-GET /api/personas/<slug>/circulars — fetch the circulars matched to a persona
-"""
+"""List personas and their matching circulars and deadlines."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -18,6 +13,7 @@ from app.dto.circular_dto import (
     PaginationDTO,
     SignatoryDTO,
 )
+from app.routes._helpers import deadline_response, parse_deadline_query
 from app.services.personas import get_personas
 from db.postgres_client import get_postgres_client
 from ingestion.repository.action_item_repository import ActionItemRepository
@@ -36,86 +32,22 @@ def register_routes(app) -> None:
 
     @app.get("/api/personas/<slug>/deadlines")
     def get_persona_deadlines(slug):
-        """Fetch action_item deadlines for a persona. Unpaginated by default.
-
-        Query params (all optional):
-            from:      ISO date YYYY-MM-DD (default: today - 30 days)
-            to:        ISO date YYYY-MM-DD (default: today + 335 days)
-            exchange:  CSV (NSE,SEBI,...)
-            limit:     int — OMIT (the default) to get every match in the
-                       date range; set it to turn pagination on
-            offset:    int (default 0, min 0)
-
-        Returns: {persona_slug, items: [...], total, limit, offset}
-            `limit` echoes the requested page size, or null when none was
-            requested; without pagination `total` is simply len(items).
-        """
-        # ── 1. Validate persona ─────────────────────────────
+        """List a persona's deadlines using the filters from /api/deadlines."""
         persona = next((p for p in get_personas() if p.slug == slug), None)
         if not persona:
             return {"error": f"Unknown persona: '{slug}'"}, 404
 
-        # ── 2. Parse date range ────────────────────────────
-        raw_from = request.args.get("from", "").strip()
-        if raw_from:
-            try:
-                d_from = date.fromisoformat(raw_from)
-            except ValueError:
-                return {"error": f"from must be YYYY-MM-DD, got {raw_from!r}"}, 400
-        else:
-            d_from = date.today() - timedelta(days=30)
-
-        raw_to = request.args.get("to", "").strip()
-        if raw_to:
-            try:
-                d_to = date.fromisoformat(raw_to)
-            except ValueError:
-                return {"error": f"to must be YYYY-MM-DD, got {raw_to!r}"}, 400
-        else:
-            d_to = date.today() + timedelta(days=335)
-
-        if d_to < d_from:
-            return {"error": "to must be >= from"}, 400
-
-        # ── 3. Parse filters + pagination ──────────────────
-        # Normalize CSVs: strip whitespace, normalize case
-        # (exchange is uppercase)
-        exchange_csv = (
-            request.args.get("exchange", "")
-            .replace(" ", "")
-            .upper()
-            or None
-        )
-
-        # `limit` is optional: absent/blank means NO pagination — every row
-        # matching the date range is returned. Passing a positive limit
-        # opts back into page-by-page results; offset skips into them.
-        raw_limit  = request.args.get("limit",  "").strip()
-        raw_offset = request.args.get("offset", "").strip()
-        if raw_limit:
-            try:
-                limit = int(raw_limit)
-            except ValueError:
-                return {"error": "limit and offset must be integers"}, 400
-            if limit < 1:
-                return {"error": "limit must be an integer of at least 1"}, 400
-        else:
-            limit = None
-
         try:
-            offset = int(raw_offset) if raw_offset else 0
-        except ValueError:
-            return {"error": "limit and offset must be integers"}, 400
-        if offset < 0:
-            offset = 0
+            start, end, exchange_csv, limit, offset = parse_deadline_query(request.args)
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
 
-        # ── 4. Query ───────────────────────────────────────
         repo = ActionItemRepository(db_pool=get_postgres_client().get_pool())
         try:
             rows, total = repo.get_deadlines(
                 persona_slug=slug,
-                from_date=d_from,
-                to_date=d_to,
+                from_date=start,
+                to_date=end,
                 exchange_csv=exchange_csv,
                 limit=limit,
                 offset=offset,
@@ -123,50 +55,22 @@ def register_routes(app) -> None:
         except ValueError as e:
             return {"error": str(e)}, 400
 
-        # ── 5. Shape response ──────────────────────────────
-        items = [
-            {
-                "id":                 str(row[0]),
-                "date":               row[1].isoformat(),
-                "title":              row[2],
-                "exchange":           row[3],
-                "url":                f"/circular/{row[4]}",
-                "source_circular_id": str(row[4]),
-                "circular_title":     row[5],
-            }
-            for row in rows
-        ]
-
         return {
             "persona_slug": slug,
-            "items":        items,
-            "total":        total,
-            "limit":        limit,
-            "offset":       offset,
+            **deadline_response(rows, total=total, limit=limit, offset=offset),
         }
 
     @app.get("/api/personas/<slug>/circulars")
     def get_persona_circulars(slug):
-        """Fetch the circulars matched to a persona, newest first. Paginated.
+        """List matching circulars newest first.
 
-        Query params (all optional):
-            from:    ISO date YYYY-MM-DD (default: today - 30 days)
-            to:      ISO date YYYY-MM-DD (default: today)
-            source:  repeated, e.g. ?source=NSE&source=SEBI. There is no
-                     ALL sentinel — omitting the param already means
-                     "no source filter".
-            limit:   int (default 10, clamped to 1..100)
-            offset:  int (default 0, min 0)
-
-        Returns the same shape as /api/circulars:
-            {data: {circulars: [...]}, pagination: {limit, offset, total,
-                                                    hasNext, hasPrev}}
+        The default date range runs from 30 days ago through today.
+        Repeat the source parameter to filter by multiple sources.
+        The page size defaults to 10 and is clamped between 1 and 100.
         """
-        # ── 1. Validate persona ─────────────────────────────
         if not any(p.slug == slug for p in get_personas()):
             return {"error": f"Unknown persona: '{slug}'"}, 404
 
-        # ── 2. Parse date range (defaults: today-30d → today) ─
         raw_from = request.args.get("from", "").strip()
         if raw_from:
             try:
@@ -188,9 +92,7 @@ def register_routes(app) -> None:
         if d_to < d_from:
             return {"error": "to must be >= from"}, 400
 
-        # ── 3. Parse the repeated `source` params ───────────
-        # Same vocabulary and same "no ALL sentinel" rule as
-        # /api/circulars, so the two endpoints cannot drift apart.
+        # Use the same source names as /api/circulars.
         raw_sources = [
             value.strip().upper()
             for value in request.args.getlist("source")
@@ -201,7 +103,6 @@ def register_routes(app) -> None:
         except ValueError as e:
             return {"error": str(e)}, 400
 
-        # ── 4. Parse + clamp pagination ─────────────────────
         try:
             limit  = int(request.args.get("limit",  "10"))
             offset = int(request.args.get("offset", "0"))
@@ -210,7 +111,6 @@ def register_routes(app) -> None:
         limit  = max(1, min(limit, 100))
         offset = max(0, offset)
 
-        # ── 5. Query ───────────────────────────────────────
         repo = CircularRepository(db_pool=get_postgres_client().get_pool())
         records, total = repo.list_for_persona(
             persona_slug=slug,
@@ -221,9 +121,7 @@ def register_routes(app) -> None:
             offset=offset,
         )
 
-        # ── 6. Shape response ──────────────────────────────
-        # Item mapping is deliberately identical to /api/circulars so the
-        # two endpoints can never drift.
+        # Match the circular list response so the frontend can reuse its parser.
         items = [
             CircularSummaryDTO(
                 id=r.id,

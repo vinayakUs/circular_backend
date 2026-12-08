@@ -8,48 +8,22 @@ import argparse
 import logging
 import sys
 from datetime import datetime, timedelta, timezone
-from logging.handlers import TimedRotatingFileHandler
 from os import getpid
 from socket import gethostname
 
+from app.notifications._logging import configure_logging
 from app.notifications.outbox.notification_outbox_repository import (
     NotificationOutboxJob,
     NotificationOutboxRepository,
 )
 from app.notifications.service.make_service import get_notification_service
 from app.notifications.service.models import NotificationRequest
-from config import Config
 from db.postgres_client import get_postgres_client
 
 BATCH_SIZE = 50
 MAX_BATCHES_PER_RUN = 20
 # Maximum time a job can remain locked by a worker.
 LOCK_TIMEOUT = timedelta(minutes=10)
-
-
-def _setup_logging(log_file: str | None) -> None:
-    """Configure console and optional file logging."""
-    formatter = logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    )
-
-    root = logging.getLogger()
-    root.setLevel(getattr(logging, Config.LOG_LEVEL, logging.INFO))
-    root.handlers.clear()
-
-    stdout_handler = logging.StreamHandler(sys.stdout)
-    stdout_handler.setFormatter(formatter)
-    root.addHandler(stdout_handler)
-
-    if log_file:
-        file_handler = TimedRotatingFileHandler(
-            log_file,
-            when="midnight",
-            interval=1,
-            backupCount=9999,
-        )
-        file_handler.setFormatter(formatter)
-        root.addHandler(file_handler)
 
 
 def _service_channel(service, outbox_channel: str) -> str:
@@ -140,7 +114,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    _setup_logging(args.log_file)
+    configure_logging(args.log_file)
 
     log = logging.getLogger(__name__)
     worker_id = f"{gethostname()}:{getpid()}"

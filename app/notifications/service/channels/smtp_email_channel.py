@@ -1,17 +1,4 @@
-"""SmtpEmailChannel — delivers email via SMTP.
-
-Owns all SMTP transport code (smtplib) directly. No separate transport/
-sub-package — the channel is the unit that knows both delivery semantics
-("this is an email") and the wire details ("how to talk to SMTP").
-
-CONTRACT (per NotificationChannel ABC):
-    supports(r)  → True iff r matches the email regex.
-    send(req, rendered) → NEVER raises; always returns DeliveryResult.
-
-Every smtplib exception is mapped to a stable error_code string so
-callers can pattern-match on the failure mode (retry, alert, fall
-back, etc.) without parsing free-text error messages.
-"""
+"""Deliver email over SMTP."""
 from __future__ import annotations
 
 import logging
@@ -40,10 +27,7 @@ EMAIL_REGEX = re.compile(
 
 
 class SmtpEmailChannel(NotificationChannel):
-    """Delivers rendered payloads as email via SMTP.
-
-    Configuration matches the existing SMTP_* env vars in config.py.
-    """
+    """Send rendered email and map SMTP errors to stable delivery result codes."""
 
     def __init__(
         self,

@@ -8,12 +8,7 @@ from app.auth.mfa.hashing.base import OtpHasher
 
 
 class HmacSha256OtpHasher(OtpHasher):
-    """Hashes OTP codes with HMAC-SHA256 using a server-side pepper.
-
-    The pepper is loaded from env (Config.OTP_PEPPER_SECRET) and never
-    persisted. Rotating the pepper invalidates all outstanding OTPs —
-    acceptable since OTPs are short-lived (5 min).
-    """
+    """Hash codes with HMAC-SHA256. Rotating the secret invalidates outstanding codes."""
 
     def __init__(self, *, pepper: bytes) -> None:
         if not pepper:

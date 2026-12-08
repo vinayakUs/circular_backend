@@ -58,9 +58,7 @@ class EnrichedActionItemDTO(BaseModel):
 
 
 class EnrichedActionItemListResponseDTO(BaseModel):
-    """Paginated list response with enriched action items."""
+    """All matching action items for one circular."""
 
     action_items: List[EnrichedActionItemDTO]
     total: int
-    limit: int
-    offset: int

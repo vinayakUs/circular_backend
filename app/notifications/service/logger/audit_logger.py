@@ -1,21 +1,4 @@
-"""NotificationLogAuditLogger — writes a notification_logs row per delivery.
-
-The new pipeline's logger interface sees the FINAL DeliveryResult only —
-no in-flight PENDING state. So this logger captures the outcome in one
-INSERT (via NotificationLogRepository.record_outcome()) instead of the
-3-step create_log + mark_sent/mark_failed pattern the legacy EmailService used.
-
-Maps DeliveryResult fields onto the existing notification_logs schema:
-    status         → "SENT" / "FAILED"
-    recipients     → comma-joined into recipient_email
-    error_code     → prefixed error_message ("<code>: <detail>")
-    delivered_at   → sent_at (on success only)
-    provider_message_id → correlation_id (so splitter-side traces can be joined)
-
-The ABC contract requires record() to NEVER raise. Any DB exception is
-swallowed + logged at WARN — failing the audit step must not lose the
-delivery result the caller already has in hand.
-"""
+"""Write final delivery outcomes to the notification_logs table."""
 from __future__ import annotations
 
 import logging
@@ -29,12 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class NotificationLogAuditLogger(NotificationLogger):
-    """Persists delivery outcomes to the notification_logs table.
-
-    Args:
-        repo: anything with a ``record_outcome(...)`` method matching the
-            signature on NotificationLogRepository.
-    """
+    """Persist delivery outcomes through the supplied repository."""
 
     def __init__(self, repo: Any) -> None:
         self._repo = repo
@@ -48,7 +26,7 @@ class NotificationLogAuditLogger(NotificationLogger):
         subject: str | None = None,
         variables: Mapping[str, Any] | None = None,
     ) -> None:
-        """Map DeliveryResult → notification_logs row. NEVER raises."""
+        """Map the result to an audit row and log any persistence error."""
         try:
             status = "SENT" if result.success else "FAILED"
             error_message = self._format_error(result)
@@ -67,9 +45,6 @@ class NotificationLogAuditLogger(NotificationLogger):
                 correlation_id=correlation_id,
             )
         except Exception:
-            # ABC contract: audit failures must not propagate. The delivery
-            # result is already in the caller's hands; raising here would
-            # break the 4-step pipeline contract.
             logger.warning(
                 "audit logger failed to record delivery "
                 "(success=%s error=%s correlation_id=%s); "

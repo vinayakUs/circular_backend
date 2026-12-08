@@ -1,9 +1,4 @@
-"""
-Notification preferences: one row per user for the global email digest.
-
-`digest_frequency` is DAILY / WEEKLY / NONE — it drives the scheduled digest
-producer only; per-topic alert levels live in user_topics.
-"""
+"""Store each user's daily, weekly, or disabled digest preference."""
 from __future__ import annotations
 
 import logging

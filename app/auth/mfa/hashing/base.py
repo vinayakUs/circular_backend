@@ -1,8 +1,4 @@
-"""OtpHasher — Strategy interface for hashing OTP codes.
-
-Adds a server-side pepper so a DB leak doesn't immediately expose
-valid OTP codes.
-"""
+"""Interface for hashing one-time codes with a server-side secret."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -11,9 +7,5 @@ from abc import ABC, abstractmethod
 class OtpHasher(ABC):
     @abstractmethod
     def hash(self, code: str) -> str:
-        """Return a deterministic hash of `code` (hex-encoded string).
-
-        Implementations should use a server-side pepper (HMAC, etc.)
-        so that DB-only leaks don't expose codes.
-        """
+        """Return a deterministic, hex-encoded hash of the code using a server-side secret."""
         ...

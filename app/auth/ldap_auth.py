@@ -19,8 +19,6 @@ logger = logging.getLogger(__name__)
 # Uncomment USE_NTLM = False for OpenLDAP (development)
 
 USE_NTLM = False  # Set to False to use simple bind
-# ==============================
-
 
 class LDAPAuth:
     """LDAP authentication and JWT token management."""
@@ -49,14 +47,9 @@ class LDAPAuth:
                 conn = Connection(srv, user=user, password=password, authentication=NTLM, auto_bind=True)
                 return True
             except ldap3.core.exceptions.LDAPBindError:
-                # Invalid credentials - expected user error. Single INFO
-                # line keeps failed logins auditable without burying real
-                # ops incidents under a stacktrace per wrong-password attempt.
                 logger.info("LDAP NTLM bind rejected for user=%s (invalid credentials)", username)
                 return False
             except Exception:
-                # Server unreachable, TLS failure, malformed config - these
-                # ARE ops-level incidents and the traceback is the signal.
                 logger.exception("LDAP NTLM Bind failed for user=%s", username)
                 return False
             finally:
@@ -65,7 +58,7 @@ class LDAPAuth:
                         conn.unbind()
                     except Exception:
                         logger.warning("LDAP unbind failed (NTLM) for user=%s", username, exc_info=True)
-
+        
         # ==== Simple Bind (OpenLDAP / Development) ====
         else:
             conn = None
@@ -75,14 +68,9 @@ class LDAPAuth:
                 conn = ldap3.Connection(server, user=user_dn, password=password, auto_bind=True)
                 return conn.bound
             except ldap3.core.exceptions.LDAPBindError:
-                # Invalid credentials - expected user error. Single INFO
-                # line keeps failed logins auditable without burying real
-                # ops incidents under a stacktrace per wrong-password attempt.
                 logger.info("LDAP bind rejected for user=%s (invalid credentials)", username)
                 return False
             except Exception:
-                # Server unreachable, DNS failure, malformed config - these
-                # ARE ops-level incidents and the traceback is the signal.
                 logger.exception("LDAP Simple Bind failed for user=%s", username)
                 return False
             finally:
@@ -93,12 +81,7 @@ class LDAPAuth:
                         logger.warning("LDAP unbind failed (simple bind) for user=%s", username, exc_info=True)
 
     def create_token(self, username: str, user_db_id: str | None = None) -> str:
-        """Create JWT token for authenticated user.
-
-        Raises RuntimeError if JWT_PRIVATE_KEY is not configured - login route
-        catches this and returns 503, so the failure is visible to ops rather
-        than silently falling back to a known-bad key.
-        """
+        """Sign an access token. Raise RuntimeError when the JWT private key is missing."""
         if not Config.JWT_PRIVATE_KEY:
             raise RuntimeError(
                 "JWT_PRIVATE_KEY is not configured. "
@@ -117,13 +100,9 @@ class LDAPAuth:
     def decode_token(
         token: str, *, verify_exp: bool = True
     ) -> dict[str, Any] | None:
-        """Decode and validate JWT token. Returns payload or None if invalid.
+        """Return the verified JWT claims, or None if validation fails.
 
-        If JWT_PUBLIC_KEY is not configured, logs an error and rejects every
-        token - we refuse to fall back to a known-bad signing key.
-
-        verify_exp=False still verifies the signature but admits an expired
-        token, so callers can tell "expired" from "forged".
+        With verify_exp=False, signature validation still applies.
         """
         if not Config.JWT_PUBLIC_KEY:
             logger.error(
@@ -146,18 +125,13 @@ class LDAPAuth:
 
 
 def require_auth(f):
-    """Require a valid access-token cookie and an active (non-deleted) user.
+    """Require a valid access cookie and an active user.
 
-    The token arrives in an HttpOnly cookie, so the SPA can neither read
-    nor forge it; no Authorization header is consulted. Unsafe methods
-    additionally require X-CSRF-Token to match the csrf_token cookie -
-    enforcing it here covers every protected route without an allowlist of
-    public mutating endpoints to keep in sync.
+    Unsafe HTTP methods also require the CSRF header to match the CSRF cookie.
     """
     @wraps(f)
     def decorated(*args, **kwargs):
-        # Imported lazily: principal.py imports LDAPAuth at module level,
-        # so importing it here at module scope would be circular.
+        # Import lazily because principal.py imports LDAPAuth.
         from app.auth.session.principal import resolve_principal
 
         principal = resolve_principal()

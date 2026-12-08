@@ -1,19 +1,4 @@
-"""MfaChallengeService — manages MFA OTP challenge lifecycle.
-
-Concerns:
-  - generate codes
-  - hash codes (with pepper)
-  - store / retrieve / verify challenges
-  - one-active-per-user invariant
-  - send OTP via NotificationService (delegates delivery)
-
-Uses:
-  - OtpGenerator (strategy)
-  - OtpHasher (strategy)
-  - MfaChallengeRepository (persistence)
-  - NotificationService (delivery)
-  - UsersRepository (recipient lookup)
-"""
+"""Issue, deliver, and verify one-time codes."""
 from __future__ import annotations
 
 import logging
@@ -37,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(slots=True, frozen=True)
 class VerifyOutcome:
-    """Outcome of a verify attempt. Generic — caller maps to HTTP code."""
+    """Result of a verification attempt for the caller to interpret."""
 
     success: bool = False
     locked: bool = False      # attempts exceeded max
@@ -68,20 +53,15 @@ class MfaChallengeService:
         self._max_attempts = max_attempts
 
     def issue(self, *, user_db_id: UUID, channels: list[str]) -> list[str]:
-        """Generate one OTP and send it to all requested channels.
+        """Replace the user's previous challenge and send one code across the selected channels.
 
-        Returns the list of channels that actually received the OTP
-        (only those the user has configured for themselves).
-
-        One-active-per-user invariant: any prior unconsumed challenge
-        for this user is invalidated before the new one is stored.
+        Return the requested channels with a configured recipient.
         """
         user = self._users.get_by_uuid(str(user_db_id))
         if user is None:
             logger.warning("user %s not found; cannot issue OTP", user_db_id)
             return []
 
-        # Filter to channels the user actually has configured.
         enabled: list[str] = []
         if "email" in channels and user.email:
             enabled.append("email")
@@ -94,9 +74,7 @@ class MfaChallengeService:
             )
             return []
 
-        # ONE code, ONE hash, ONE row. The channel column on the row is
-        # informational (the primary channel); the same code is sent to
-        # ALL enabled channels.
+        # Store the first enabled channel as metadata. All channels share the code.
         code = self._generator.generate(self._length)
         code_hash = self._hasher.hash(code)
         self._repo.consume_prior_for_user(user_db_id)
@@ -133,7 +111,6 @@ class MfaChallengeService:
             return VerifyOutcome(expired=True)
         if result is ConsumeResult.CONSUMED:
             return VerifyOutcome(consumed=True)
-        # MISMATCH
         return VerifyOutcome()
 
     def _send_otp(self, *, user_db_id: UUID, code: str, channel: str) -> None:
@@ -144,10 +121,7 @@ class MfaChallengeService:
         if channel == "email":
             recipient = user.email
             template = "otp_email.html"
-            # Pick whichever email channel the composite has registered.
-            # No fallback — if no email channel exists, log and return.
-            # Prevents silently routing through a non-existent channel
-            # (e.g. "smtp_email" when splitter is the active backend).
+            # The configured backend determines the registered email channel.
             email_channels = [
                 n for n in self._notifications.supported_channels()
                 if n.endswith("_email")
@@ -180,8 +154,6 @@ class MfaChallengeService:
                 recipients=(recipient,),
                 template_name=template,
                 subject="CircularHub: Your verification code",
-                # Per-issue correlation id so splitter-side logs can be
-                # traced back to this MFA challenge.
                 correlation_id=f"mfa-otp:{user_db_id}:{channel}",
                 variables={
                     "code": code,
@@ -189,16 +161,11 @@ class MfaChallengeService:
                 },
             ))
         except Exception:
-            # NotificationService.send() doesn't raise on transport/channel
-            # failures (it returns DeliveryResult.fail), so this branch
-            # only fires for genuinely unexpected errors in the pipeline.
+            # Expected transport failures arrive as delivery results.
             logger.exception("OTP delivery pipeline raised for user=%s", user_db_id)
             return
 
         if not result.success:
-            # Surface every delivery failure as a structured WARN log so
-            # splitter timeouts, 4xx/5xx, and unknown_channel errors are
-            # visible in ops logs instead of being silently dropped.
             logger.warning(
                 "OTP delivery failed user=%s channel=%s code=%s detail=%s provider_msg_id=%s",
                 user_db_id,

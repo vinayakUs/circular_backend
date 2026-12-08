@@ -14,12 +14,7 @@ class AnswerGenerator(ABC):
 
     @abstractmethod
     def generate(self, length: int) -> str:
-        """
-        Return a fresh random answer of the given length.
-
-        Implementations must use a CSPRNG (`secrets.choice`)
-        and exclude visually-confusable characters from the alphabet.
-        """
+        """Generate a cryptographically random answer of the given length using visually distinct characters."""
 
 
 class ChallengeRenderer(ABC):
@@ -35,12 +30,7 @@ class ChallengeRenderer(ABC):
         width: int,
         height: int,
     ) -> bytes:
-        """
-        Render the answer as a CAPTCHA image.
-
-        Returns:
-            Image bytes.
-        """
+        """Render the answer and return the image bytes."""
 
     @property
     @abstractmethod
