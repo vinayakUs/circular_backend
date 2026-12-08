@@ -123,9 +123,16 @@ For each mention return:
 
 Include only references to identifiable circulars, not regulations, sections,
 dates, URLs, page numbers, notices, or the source circular's own header.
-If a circular is mentioned only by title/date without an actual identifier,
-do not guess its number. Return one entry for each eligible number in a clause.
-If none qualify, return an empty mentions list.
+Only populate circular_number with an explicitly printed circular identifier.
+Never use a standalone date in any format as circular_number, even after
+"circular", "circulars dated" or "dated". Skip references identified only by
+title, subject or date. Preserve years and date-like parts inside a genuine ID.
+
+Examples:
+- "SEBI circulars dated Dec 10, 2024 and Feb 11, 2026" -> {"mentions": []}
+- "NSE/COMP/24334 dated Dec 10, 2024" -> extract only NSE/COMP/24334.
+
+Return one entry per eligible identifier. If none qualify, return {"mentions": []}.
 
 Return structured data matching the response schema.
 """
@@ -133,8 +140,9 @@ Return structured data matching the response schema.
 EXTRACTION_RETRY_INSTRUCTIONS = """
 Recheck footnotes, tables and line breaks for SEBI, NSE and NSE Clearing
 identifiers, including HO/, NCL/ and older formats. Skip circulars clearly
-issued by RBI or another outside authority. Return an empty list if there
-are no qualifying printed identifiers.
+issued by RBI or another outside authority. An empty result is valid on retry.
+Never substitute a date, title or subject for a missing circular identifier.
+Return {"mentions": []} if there are no qualifying printed identifiers.
 """
 
 MASTER_INSTRUCTIONS = """
