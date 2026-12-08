@@ -38,6 +38,7 @@ from ingestion.repository.circular_reference_repository import (
 )
 from storage.s3_client import get_s3_client
 from utils.llm_providers import get_llm_provider
+from utils.exchange_source import ExchangeSource
 
 
 Relationship = Literal[
@@ -526,6 +527,7 @@ class ReferenceExtractor(BaseProcessor):
     """Replace reference edges by default; offer an entirely read-only preview."""
 
     name = "reference_extractor"
+    SKIP_SOURCES = frozenset({ExchangeSource.SEBI_MASTER})
 
     def __init__(self, db_pool: Any, dry_run: bool = False):
         super().__init__(db_pool)
@@ -535,6 +537,17 @@ class ReferenceExtractor(BaseProcessor):
 
     def run(self, record: CircularRecord) -> bool:
         """Only normal runs update processing_tasks; dry-run is read-only."""
+        if record.source in self.SKIP_SOURCES:
+            self.logger.info(
+                "Skipping reference extraction source=%s circular_id=%s",
+                record.source, record.circular_id,
+            )
+            if not self.dry_run:
+                # Record the skip as completed so the pipeline does not select
+                # this master circular again on every run.
+                self.processor_repo.mark_task_completed(record.id, self.name)
+            return True
+
         if not self.dry_run:
             return super().run(record)
 
