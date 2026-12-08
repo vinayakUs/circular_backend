@@ -665,3 +665,30 @@ def test_shared_circular_issue_dates(separator, accepted):
     assert ground_master(mention, quote) is not None
     mention.date = date(2026, 2, 11)
     assert (ground_master(mention, quote) is not None) == accepted
+
+
+def test_failed_master_retries_keep_verified_numbered_and_master_mentions(caplog):
+    number = "NSE/ISC/77375"
+    title = "Master Circular for Brokers"
+    text = f"See {number}. See {title}."
+
+    class MixedLLM(FakeLLM):
+        attempts = 0
+
+        def create_completions_parallel(self, *, response_model, **kwargs):
+            if response_model is not MasterExtraction:
+                return super().create_completions_parallel(response_model=response_model, **kwargs)
+            self.attempts += 1
+            mentions = [MasterMention(evidence="Missing quote")]
+            if self.attempts == 1:
+                mentions.append(MasterMention(title=title, evidence=title))
+            return [MasterExtraction(mentions=mentions)]
+
+    llm = MixedLLM([[mention(number, text)]], [[decision(0, "references"), decision(1, "references")]])
+    edges = run(text, llm)
+    assert llm.attempts == 3
+    assert len(edges) == 2
+    assert edges[0].circular_number == number
+    assert edges[1].master.title == title
+    assert "chunk=1 attempt=3/3 reason=quote not found in chunk" in caplog.text
+    assert "Skipping unverified master citations" in caplog.text

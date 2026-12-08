@@ -449,10 +449,17 @@ def issue_date_in_quote(quote: str, expected: Date) -> bool:
 
 def ground_master(mention: MasterMention, quote: str) -> MasterMention | None:
     """The caller has located quote in the PDF. Retain supported identifying clues."""
+    grounded, _ = _verify_master(mention, quote)
+    return grounded
+
+
+def _verify_master(
+    mention: MasterMention, quote: str,
+) -> tuple[MasterMention | None, str | None]:
     folded = normalized(quote)
     if mention.date and not issue_date_in_quote(folded, mention.date):
         # Retrying is safer than broadening a date-scoped match to every edition.
-        return None
+        return None, "issue date not supported by quote"
     title = normalized(mention.title or "")
     supported_title = bool(title and contains_phrase(folded, title) and not _GENERIC_CLUE.fullmatch(title))
     keywords = [
@@ -461,11 +468,11 @@ def ground_master(mention: MasterMention, quote: str) -> MasterMention | None:
         and not _GENERIC_CLUE.fullmatch(normalized(phrase))
     ]
     if not (supported_title or keywords or mention.date):
-        return None
+        return None, "no supported title, keywords or issue date"
     return MasterMention(
         title=mention.title if supported_title else None,
         keywords=keywords, date=mention.date, evidence=quote,
-    )
+    ), None
 
 
 def _master_title_key(title: str) -> str:
@@ -516,7 +523,8 @@ def resolve_master(
 def _extract_master_mentions(
     chunks: list[str], current: str, llm_client: Any, model: str,
 ) -> list[_VerifiedMention]:
-    pending = list(chunks)
+    logger = logging.getLogger(__name__)
+    pending = list(enumerate(chunks, start=1))
     verified: dict[str, _VerifiedMention] = {}
     for attempt in range(MAX_EXTRACTION_ATTEMPTS):
         if not pending:
@@ -528,7 +536,7 @@ def _extract_master_mentions(
         prompts = [
             f"{MASTER_INSTRUCTIONS}\n{retry_hint}\nCURRENT DOCUMENT: {current}\n"
             f"<DOCUMENT_TEXT>\n{chunk}\n</DOCUMENT_TEXT>"
-            for chunk in pending
+            for _, chunk in pending
         ]
         responses = llm_client.create_completions_parallel(
             prompts=prompts, model=model, response_model=MasterExtraction,
@@ -536,21 +544,35 @@ def _extract_master_mentions(
         )
         _require_complete_responses(responses, len(prompts), "master extraction")
         retry = []
-        for chunk, response in zip(pending, responses):
+        for (chunk_id, chunk), response in zip(pending, responses):
             valid = True
             for mention in response.mentions:
                 span = _evidence_span(chunk, mention.evidence)
-                grounded = ground_master(mention, chunk[slice(*span)]) if span else None
+                if span:
+                    grounded, reason = _verify_master(mention, chunk[slice(*span)])
+                else:
+                    grounded, reason = None, "quote not found in chunk"
                 if grounded is None:
+                    logger.warning(
+                        "Master citation rejected source=%s chunk=%d attempt=%d/%d "
+                        "reason=%s date=%s evidence=%r",
+                        current.split(" | ", 1)[0], chunk_id, attempt + 1,
+                        MAX_EXTRACTION_ATTEMPTS, reason, mention.date, mention.evidence[:300],
+                    )
                     valid = False
                     continue
                 key = grounded.model_dump_json()
                 verified[key] = _VerifiedMention(None, grounded.evidence, grounded)
             if not valid:
-                retry.append(chunk)
+                retry.append((chunk_id, chunk))
         pending = retry
     if pending:
-        raise RuntimeError("Master citation evidence could not be verified after retries")
+        logger.warning(
+            "Skipping unverified master citations after %d attempts source=%s chunks=%s. "
+            "Continuing with verified references only.",
+            MAX_EXTRACTION_ATTEMPTS, current.split(" | ", 1)[0],
+            [chunk_id for chunk_id, _ in pending],
+        )
     return list(verified.values())
 
 
@@ -653,7 +675,7 @@ def extract_reference_edges(
             )
 
     logger.info(
-        "Reference extraction complete: verified_mentions=%d, "
+        "Numbered reference extraction complete: verified_mentions=%d, "
         "chunks_without_verified_references=%d",
         len(verified), len(pending_indices),
     )
