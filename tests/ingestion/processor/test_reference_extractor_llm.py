@@ -33,6 +33,8 @@ class FakeLLM:
         if response_model is MentionExtraction:
             assert len(prompts) == len(self.extraction)
             return [MentionExtraction.model_validate({"mentions": items}) for items in self.extraction]
+        if response_model is MasterExtraction:
+            return [MasterExtraction(mentions=[]) for _ in prompts]
         assert response_model is MentionClassification
         return [MentionClassification.model_validate({"relations": self.classifications.pop(0)})]
 
@@ -83,7 +85,7 @@ def test_hallucinated_identifier_is_rejected_before_classification():
         classifications=[],
     )
     assert run(text, llm) == []
-    assert llm.calls == [(1, "MentionExtraction")] * 3
+    assert llm.calls == [(1, "MentionExtraction")] * 3 + [(1, "MasterExtraction")]
 
 
 def test_current_circular_is_not_a_reference():
@@ -234,6 +236,7 @@ def test_unreliable_first_llm_response_retries_then_classifies():
     assert llm.calls == [
         (1, "MentionExtraction"),
         (1, "MentionExtraction"),
+        (1, "MasterExtraction"),
         (1, "MentionClassification"),
     ]
 
@@ -284,7 +287,7 @@ def test_identifier_is_not_accepted_as_prefix_of_another_id():
 def test_reference_free_chunk_retries_then_returns_empty():
     llm = FakeLLM(extraction=[[]], classifications=[])
     assert run("There are no circular identifiers in this text.", llm) == []
-    assert llm.calls == [(1, "MentionExtraction")] * 3
+    assert llm.calls == [(1, "MentionExtraction")] * 3 + [(1, "MasterExtraction")]
 
 
 def _stub_reference_processor(monkeypatch, *, dry_run: bool, extracted):
@@ -483,10 +486,12 @@ def test_resolved_master_merges_with_numbered_alias(monkeypatch, capsys):
                              title="Master Circular for DEBENTURE TRUSTEES",
                              issue_date=master.date, is_active=False)
     processor.circular_repo = Mock()
-    processor.circular_repo.list_records.return_value = [target]
+    processor.circular_repo.list_records.side_effect = lambda source: [target] if source == "SEBI_MASTER" else []
     processor._resolve_target.return_value = target.id
     assert processor.run(record)
-    processor.circular_repo.list_records.assert_called_once_with(source="SEBI_MASTER")
+    assert [c.kwargs["source"] for c in processor.circular_repo.list_records.call_args_list] == [
+        "SEBI_MASTER", "SEBI", "NSE",
+    ]
     _, edges = processor.reference_repo.replace_references.call_args.args
     assert [(e.target_circular_number, e.target_circular_id, e.relationship_type)
             for e in edges] == [(target.circular_id, target.id, "supersedes")]
@@ -605,3 +610,33 @@ def test_dated_stock_exchanges_master_with_clause_keywords():
     boilerplate = MasterMention(keywords=["requirements, terms and conditions"],
                                 date=issued, evidence="All other requirements, terms and conditions...")
     assert resolve_master(boilerplate, [target], source)[0] is None
+
+
+@pytest.mark.parametrize("issuer", ["SEBI", "NSE"])
+def test_ordinary_dated_circular_uses_shared_lookup(monkeypatch, issuer):
+    from datetime import date
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    title = "Business Continuity for Interoperable Segments of Stock Exchanges"
+    quote = f'1.4. Circular dated November 28, 2024 captioned “ {title}”.'
+    issued = date(2024, 11, 28)
+
+    class TitleLLM(FakeLLM):
+        def create_completions_parallel(self, *, response_model, **kwargs):
+            if response_model is MasterExtraction:
+                return [MasterExtraction(mentions=[
+                    MasterMention(title=title, date=issued, evidence=quote)
+                ])]
+            return super().create_completions_parallel(response_model=response_model, **kwargs)
+
+    extracted = run(quote, TitleLLM([[]], [[decision(0, "references")]]))
+    processor, record = _stub_reference_processor(monkeypatch, dry_run=False, extracted=extracted)
+    record.issue_date = date(2026, 1, 1)
+    target = SimpleNamespace(id=uuid4(), circular_id=f"{issuer}/12345", title=title, issue_date=issued)
+    processor.circular_repo = Mock()
+    processor.circular_repo.list_records.side_effect = lambda source: [target] if source == issuer else []
+    assert processor.run(record)
+    _, edges = processor.reference_repo.replace_references.call_args.args
+    assert [edge.target_circular_id for edge in edges] == [target.id]
