@@ -8,6 +8,8 @@ from __future__ import annotations
 import pytest
 
 from ingestion.processor.reference_extractor import (
+    MasterExtraction,
+    MasterMention,
     MentionClassification,
     MentionExtraction,
     _evidence_span,
@@ -15,6 +17,8 @@ from ingestion.processor.reference_extractor import (
     chunk_text,
     extract_reference_edges,
     get_relationship_context,
+    ground_master,
+    resolve_master,
 )
 
 
@@ -302,7 +306,10 @@ def _stub_reference_processor(monkeypatch, *, dry_run: bool, extracted):
         extractor_module, "extract_reference_edges",
         lambda *args, **kwargs: list(extracted),
     )
+    from datetime import date
+
     record = SimpleNamespace(
+        title="Source circular", issue_date=date(2019, 11, 28),
         id=uuid4(),
         source="SEBI",
         circular_id="SEBI/HO/MRD2/DCAP/CIR/P/2019/145",
@@ -426,3 +433,175 @@ def test_failed_reference_replace_marks_processing_failed(monkeypatch):
     processor.reference_repo.replace_references.assert_called_once()
     processor.processor_repo.mark_task_completed.assert_not_called()
     processor.processor_repo.mark_task_failed.assert_called_once()
+
+
+def test_master_only_and_mixed_citations_use_same_classifier():
+    quote = ("For Debenture Trustees, the Master\nCircular dated August 13, 2025 "
+             "was issued.")
+    for numbered in (False, True):
+        text = quote
+        numbers = []
+        if numbered:
+            text += " The circular also refers to NSE/FAOP/73791."
+            numbers.append(mention("NSE/FAOP/73791", "NSE/FAOP/73791"))
+
+        class MixedLLM(FakeLLM):
+            def create_completions_parallel(self, *, prompts, model, response_model, **kwargs):
+                if response_model is MasterExtraction:
+                    return [MasterExtraction.model_validate({"mentions": [{
+                        "date": "2025-08-13", "keywords": ["Debenture Trustees"],
+                        "evidence": quote.replace("\n", " "),
+                    }]})]
+                return super().create_completions_parallel(
+                    prompts=prompts, model=model, response_model=response_model, **kwargs
+                )
+
+        llm = MixedLLM([numbers], [[decision(i, "references", False)
+                                    for i in range(len(numbers) + 1)]])
+        edges = run(text, llm)
+        assert len(edges) == len(numbers) + 1
+        assert edges[-1].master.keywords == ["Debenture Trustees"]
+        assert edges[-1].evidence == quote
+
+
+def test_resolved_master_merges_with_numbered_alias(monkeypatch, capsys):
+    from datetime import date
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from ingestion.processor.reference_extractor import EvidenceReference
+
+    master = MasterMention(keywords=["Debenture Trustees"], date=date(2025, 8, 13),
+                           evidence="Debenture Trustees: Master Circular dated August 13, 2025")
+    processor, record = _stub_reference_processor(monkeypatch, dry_run=False, extracted=[
+        EvidenceReference("SEBI/ALIAS/2025/123", "references", "printed number"),
+        EvidenceReference(None, "supersedes", master.evidence, master),
+    ])
+    record.issue_date = date(2026, 1, 1)
+    target = SimpleNamespace(id=uuid4(), circular_id="MASTER/2025/123",
+                             title="Master Circular for DEBENTURE TRUSTEES",
+                             issue_date=master.date, is_active=False)
+    processor.circular_repo = Mock()
+    processor.circular_repo.list_records.return_value = [target]
+    processor._resolve_target.return_value = target.id
+    assert processor.run(record)
+    processor.circular_repo.list_records.assert_called_once_with(source="SEBI_MASTER")
+    _, edges = processor.reference_repo.replace_references.call_args.args
+    assert [(e.target_circular_number, e.target_circular_id, e.relationship_type)
+            for e in edges] == [(target.circular_id, target.id, "supersedes")]
+    assert '"resolution": "keywords"' in capsys.readouterr().out
+
+
+def test_master_resolution_precedence_dates_and_ambiguity():
+    from datetime import date
+    from types import SimpleNamespace
+
+    def row(id_, title, year):
+        return SimpleNamespace(id=id_, title=title, issue_date=date(year, 8, 13))
+
+    source = row(0, "New circular", 2026)
+    older = row(1, "Master Circular for Debenture Trustees", 2024)
+    target = row(2, "MASTER CIRCULAR  FOR Debenture Trustees", 2025)
+    other = row(3, "Specific rules for debenture trustees", 2025)
+    future = row(4, target.title, 2027)
+    citation = MasterMention(title="master circular for debenture trustees",
+                             keywords=["DEBENTURE TRUSTEES"], date=target.issue_date,
+                             evidence="source text")
+    records = [older, other, target, future]
+    assert resolve_master(citation, records, source) == (target, "title")
+    citation.title = "Master Circular on Debenture Trustees"
+    assert resolve_master(citation, records, source) == (None, "ambiguous keywords")
+    assert resolve_master(citation, [older, target], source) == (target, "keywords")
+    citation.title, citation.date = target.title, None
+    assert resolve_master(citation, records, source) == (None, "ambiguous title")
+    assert resolve_master(citation, [target, future], source) == (target, "title")
+    assert resolve_master(citation, [target], target) == (None, "self-reference")
+    citation.date = date(2025, 8, 14)
+    assert resolve_master(citation, records, source)[0] is None
+
+
+def test_master_verification_rejects_unsupported_clues_and_effective_date():
+    from datetime import date
+
+    quote = ("For Debenture Trustees, the Master Circular dated August 13, 2025 "
+             "is effective from September 1, 2025.")
+    mention = MasterMention(title="Master Circular for Debenture Trustees",
+                            keywords=["Debenture Trustees", "Depositories"],
+                            date=date(2025, 8, 13), evidence=quote)
+    verified = ground_master(mention, quote)
+    assert verified.title is None
+    assert verified.keywords == ["Debenture Trustees"]
+    mention.date = date(2025, 9, 1)
+    assert ground_master(mention, quote) is None
+
+
+def test_replacement_preserves_previous_master_on_ambiguous_rerun():
+    from unittest.mock import MagicMock
+    from uuid import uuid4
+
+    from ingestion.repository.circular_reference_repository import (
+        CircularReference, CircularReferenceRepository,
+    )
+
+    pool = MagicMock()
+    cursor = pool.acquire.return_value.__enter__.return_value.cursor.return_value
+    cursor.fetchall.return_value = [(uuid4(),)]
+    repo = CircularReferenceRepository(pool)
+    with pytest.raises(RuntimeError, match="existing master link"):
+        repo.replace_references(
+            uuid4(), [CircularReference("references", "NSE/FO/123", uuid4())],
+            protect_master_targets=True,
+        )
+    assert all("DELETE FROM" not in call.args[0] for call in cursor.execute.call_args_list)
+
+
+def test_numbered_sebi_master_fallback_and_lookup_failure(monkeypatch):
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from ingestion.processor.reference_extractor import EvidenceReference, ReferenceExtractor
+
+    processor = ReferenceExtractor(object())
+    processor.circular_repo = Mock()
+    processor.circular_repo.get_record_by_full_reference.return_value = None
+    target = Mock(id=uuid4())
+    processor.circular_repo.get_record_by_circular_id.side_effect = [None, target]
+    assert processor._resolve_target("SEBI/TEST/123", "NSE") == target.id
+    assert [call.kwargs["source"] for call in
+            processor.circular_repo.get_record_by_circular_id.call_args_list] == ["SEBI", "SEBI_MASTER"]
+
+    master = MasterMention(title="Master Circular for Stock Exchanges",
+                           evidence="See Master Circular for Stock Exchanges.")
+    processor, source = _stub_reference_processor(monkeypatch, dry_run=False, extracted=[
+        EvidenceReference(None, "references", master.evidence, master),
+    ])
+    processor.circular_repo = Mock()
+    processor.circular_repo.list_records.side_effect = RuntimeError("lookup unavailable")
+    assert processor.run(source) is False
+    processor.reference_repo.replace_references.assert_not_called()
+
+
+def test_dated_stock_exchanges_master_with_clause_keywords():
+    from datetime import date
+    from types import SimpleNamespace
+
+    issued = date(2024, 12, 30)
+    source = SimpleNamespace(id=0, issue_date=date(2026, 10, 20))
+    target = SimpleNamespace(id=1, issue_date=issued,
+                             title="Master Circular on Stock Exchanges & Clearing Corporations")
+    subject = "Stock Exchanges and Clearing Corporations"
+    for prefix, extra in [
+        ("Master circular for ", ["currency derivatives contracts", "underlying exposure", "Clause 5.3.2.3"]),
+        ("SEBI Master Circular for ", ["threshold limits", "unhedged positions in foreign exchange"]),
+    ]:
+        mention = MasterMention(title=prefix + subject, keywords=[subject, *extra, "Clause 5.3.3"],
+                                date=issued, evidence="cited passage")
+        assert resolve_master(mention, [target], source) == (target, "keywords")
+        second = SimpleNamespace(id=2, issue_date=issued, title=target.title + " (supplement)")
+        assert resolve_master(mention, [target, second], source) == (None, "ambiguous keywords")
+        assert resolve_master(mention, [], source) == (None, "no eligible SEBI_MASTER record dated 2024-12-30")
+
+    boilerplate = MasterMention(keywords=["requirements, terms and conditions"],
+                                date=issued, evidence="All other requirements, terms and conditions...")
+    assert resolve_master(boilerplate, [target], source)[0] is None

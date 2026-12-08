@@ -250,6 +250,8 @@ class CircularReferenceRepository:
         self,
         source_circular_id: UUID,
         references: list[CircularReference],
+        *,
+        protect_master_targets: bool = False,
     ) -> int:
         """Idempotent: delete outgoing refs for `source_circular_id`, then insert new ones.
 
@@ -263,6 +265,26 @@ class CircularReferenceRepository:
         with self.db_pool.acquire() as conn:
             with conn.transaction():
                 cursor = conn.cursor()
+                # Serialize replacements for a source, including the unresolved-master check.
+                cursor.execute("SELECT id FROM circulars WHERE id = %s FOR NO KEY UPDATE",
+                               (str(source_circular_id),))
+                if protect_master_targets:
+                    cursor.execute(
+                        """
+                        SELECT DISTINCT r.target_circular_id
+                        FROM circular_references r
+                        JOIN circulars c ON c.id = r.target_circular_id
+                        WHERE r.source_circular_id = %s AND c.source = 'SEBI_MASTER'
+                        """,
+                        (str(source_circular_id),),
+                    )
+                    previous = {str(row[0]) for row in cursor.fetchall()}
+                    resolved = {str(ref.target_circular_id) for ref in references}
+                    if previous - resolved:
+                        raise RuntimeError(
+                            "Unresolved master citation could remove an existing master link; "
+                            "review the reference preview before replacement"
+                        )
                 cursor.execute(
                     "DELETE FROM circular_references WHERE source_circular_id = %s",
                     (str(source_circular_id),),
