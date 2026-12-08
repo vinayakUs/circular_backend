@@ -850,10 +850,14 @@ class ReferenceExtractor(BaseProcessor):
             "unresolved_master_mentions": unresolved,
         }
         if self.dry_run:
-            print("\n=== CIRCULAR REFERENCE DB PREVIEW: NO INSERT / UPDATE / DELETE ===")
+            heading = "CIRCULAR REFERENCE DB PREVIEW: NO INSERT / UPDATE / DELETE"
         else:
-            print("\n=== CIRCULAR REFERENCE DB REPLACEMENT PLAN ===")
-        print(json.dumps(preview, indent=2, ensure_ascii=False, default=str))
+            heading = "CIRCULAR REFERENCE DB REPLACEMENT PLAN"
+        self.logger.info(
+            "=== %s ===\n%s",
+            heading,
+            json.dumps(preview, indent=2, ensure_ascii=False, default=str),
+        )
 
         if self.dry_run:
             self.logger.info(
