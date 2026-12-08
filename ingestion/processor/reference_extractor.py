@@ -611,10 +611,13 @@ class ReferenceExtractor(BaseProcessor):
             return
 
         if not references:
-            raise RuntimeError(
-                f"No references extracted for {record.circular_id}; "
-                "skipping replace_references() to preserve existing edges"
+            self.logger.info(
+                "No references extracted for %s after %d attempts; "
+                "skipping replace_references() and preserving existing edges",
+                record.circular_id,
+                MAX_EXTRACTION_ATTEMPTS,
             )
+            return
 
         count = self.reference_repo.replace_references(record.id, references)
         self.logger.info(

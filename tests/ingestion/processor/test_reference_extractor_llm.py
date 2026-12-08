@@ -362,19 +362,19 @@ def test_dry_run_only_previews_no_reference_or_status_writes(monkeypatch, capsys
     assert '"mode": "DRY_RUN_NO_DB_WRITES"' in capsys.readouterr().out
 
 
-def test_zero_extracted_references_fail_without_replacing_existing_edges(
+def test_zero_extracted_references_succeed_without_replacing_existing_edges(
     monkeypatch, capsys,
 ):
     processor, record = _stub_reference_processor(
         monkeypatch, dry_run=False, extracted=[],
     )
 
-    assert processor.run(record) is False
+    assert processor.run(record) is True
     processor.reference_repo.replace_references.assert_not_called()
-    processor.processor_repo.mark_task_completed.assert_not_called()
-    processor.processor_repo.mark_task_failed.assert_called_once()
-    error = processor.processor_repo.mark_task_failed.call_args.args[2]
-    assert "skipping replace_references()" in error
+    processor.processor_repo.mark_task_completed.assert_called_once_with(
+        record.id, processor.name
+    )
+    processor.processor_repo.mark_task_failed.assert_not_called()
     assert '"row_count": 0' in capsys.readouterr().out
 
 
