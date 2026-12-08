@@ -555,9 +555,9 @@ def _extract_master_mentions(
                 if grounded is None:
                     logger.warning(
                         "Master citation rejected source=%s chunk=%d attempt=%d/%d "
-                        "reason=%s date=%s evidence=%r",
+                        "reason=%s rejected_mention=%s",
                         current.split(" | ", 1)[0], chunk_id, attempt + 1,
-                        MAX_EXTRACTION_ATTEMPTS, reason, mention.date, mention.evidence[:300],
+                        MAX_EXTRACTION_ATTEMPTS, reason, mention.model_dump_json(),
                     )
                     valid = False
                     continue
