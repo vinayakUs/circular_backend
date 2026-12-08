@@ -408,12 +408,18 @@ def contains_phrase(text: str, phrase: str) -> bool:
 
 
 def issue_date_in_quote(quote: str, expected: Date) -> bool:
+    previous_issue_end = None
     for match in _PRINTED_DATE.finditer(quote):
         before = quote[:match.start()].rstrip(" ,:(")
         after = quote[match.end():].lstrip(" ,)")
         # The date must belong to the cited circular, within the same clause.
         labels = list(MASTER_LABEL.finditer(before))
-        if not MASTER_LABEL.match(after.removeprefix("master ")):
+        # A single citation label can introduce a list of issue dates.
+        continues_list = previous_issue_end is not None and re.fullmatch(
+            r"\s*(?:,|,?\s*(?:and|&))\s*",
+            quote[previous_issue_end:match.start()], re.I,
+        )
+        if not continues_list and not MASTER_LABEL.match(after.removeprefix("master ")):
             if not labels:
                 continue
             citation = before[labels[-1].end():]
@@ -427,6 +433,7 @@ def issue_date_in_quote(quote: str, expected: Date) -> bool:
             parsed = parse(raw, dayfirst=raw[0].isdigit() and not raw[:4].isdigit())
         except ValueError:
             continue
+        previous_issue_end = match.end()
         if parsed.date() == expected:
             return True
     return False

@@ -640,3 +640,24 @@ def test_ordinary_dated_circular_uses_shared_lookup(monkeypatch, issuer):
     assert processor.run(record)
     _, edges = processor.reference_repo.replace_references.call_args.args
     assert [edge.target_circular_id for edge in edges] == [target.id]
+
+
+@pytest.mark.parametrize("separator, accepted", [
+    (" and ", True),
+    (", ", True),
+    (", and ", True),
+    (" & ", True),
+    (" effective from ", False),
+    (" and compliance deadline ", False),
+    (" until ", False),
+    (". On ", False),
+])
+def test_shared_circular_issue_dates(separator, accepted):
+    from datetime import date
+
+    quote = ("The comprehensive stress testing for MIIs, stipulated vide SEBI circulars dated "
+             "\nDec 10, 2024" + separator + "Feb 11, 2026 requires stressing the existing load scenarios.")
+    mention = MasterMention(date=date(2024, 12, 10), keywords=["MIIs"], evidence=quote)
+    assert ground_master(mention, quote) is not None
+    mention.date = date(2026, 2, 11)
+    assert (ground_master(mention, quote) is not None) == accepted
