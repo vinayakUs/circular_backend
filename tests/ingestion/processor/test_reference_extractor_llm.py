@@ -605,7 +605,11 @@ def test_dated_stock_exchanges_master_with_clause_keywords():
         assert resolve_master(mention, [target], source) == (target, "keywords")
         second = SimpleNamespace(id=2, issue_date=issued, title=target.title + " (supplement)")
         assert resolve_master(mention, [target, second], source) == (None, "ambiguous keywords")
-        assert resolve_master(mention, [], source) == (None, "no eligible SEBI_MASTER record dated 2024-12-30")
+        assert resolve_master(mention, [], source) == (None, "no eligible circular found in SEBI_MASTER, SEBI or NSE for issue date 2024-12-30")
+
+    assert resolve_master(MasterMention(evidence="citation"), [], source) == (
+        None, "no eligible circular found in SEBI_MASTER, SEBI or NSE",
+    )
 
     boilerplate = MasterMention(keywords=["requirements, terms and conditions"],
                                 date=issued, evidence="All other requirements, terms and conditions...")

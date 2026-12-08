@@ -477,9 +477,10 @@ def resolve_master(
         and (mention.date is None or record.issue_date == mention.date)
     ]
     if not eligible:
+        reason = "no eligible circular found in SEBI_MASTER, SEBI or NSE"
         if mention.date:
-            return None, f"no eligible SEBI_MASTER record dated {mention.date}"
-        return None, "no eligible SEBI_MASTER record"
+            reason += f" for issue date {mention.date}"
+        return None, reason
 
     title = _master_title_key(mention.title or "")
     candidates = [(r, _master_title_key(r.title)) for r in eligible]
