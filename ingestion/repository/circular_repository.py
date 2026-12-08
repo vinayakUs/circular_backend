@@ -43,6 +43,12 @@ class CircularRecord:
     signatory: str | None = None
 
 
+@dataclass(frozen=True)
+class CircularTarget:
+    id: UUID
+    circular_id: str
+
+
 class CircularRepository:
 
     def __init__(self, db_pool: Any) -> None:
@@ -438,6 +444,33 @@ class CircularRepository:
             }
             for row in rows
         ]
+
+    def find_regular_by_title(
+        self, *, title: str, issuer: str | None, issued: date | None,
+        as_of: date, exclude_id: UUID,
+    ) -> list[CircularTarget]:
+        """Return at most two matches so callers can detect ambiguity."""
+        if not title or not any(c.isalnum() for c in title):
+            return []
+        filters = ["source IN ('SEBI', 'NSE')", "issue_date <= %s", "id <> %s"]
+        params = [as_of, str(exclude_id)]
+        if issuer:
+            filters.append("source = %s")
+            params.append(issuer)
+        if issued:
+            filters.append("issue_date = %s")
+            params.append(issued)
+        # Apply the same punctuation, whitespace and ampersand rules on both sides.
+        key = "trim(regexp_replace(lower(replace({}, '&', ' and ')), '[^[:alnum:]]+', ' ', 'g'))"
+        filters.append(key.format("title") + " = " + key.format("%s"))
+        params.append(title)
+        with self.db_pool.acquire() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, circular_id FROM circulars WHERE " + " AND ".join(filters) + " LIMIT 2",
+                tuple(params),
+            )
+            return [CircularTarget(*row) for row in cursor.fetchall()]
 
     def list_records(self, source: str | None = None) -> list[CircularRecord]:
         with self.db_pool.acquire() as conn:

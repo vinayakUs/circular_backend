@@ -252,6 +252,7 @@ class CircularReferenceRepository:
         references: list[CircularReference],
         *,
         protect_master_targets: bool = False,
+        protect_regular_targets: bool = False,
     ) -> int:
         """Idempotent: delete outgoing refs for `source_circular_id`, then insert new ones.
 
@@ -265,24 +266,29 @@ class CircularReferenceRepository:
         with self.db_pool.acquire() as conn:
             with conn.transaction():
                 cursor = conn.cursor()
-                # Serialize replacements for a source, including the unresolved-master check.
+                # Serialize replacements for a source, including the unresolved citation checks.
                 cursor.execute("SELECT id FROM circulars WHERE id = %s FOR NO KEY UPDATE",
                                (str(source_circular_id),))
-                if protect_master_targets:
+                for kind, protect, sources in (
+                    ("master", protect_master_targets, ["SEBI_MASTER"]),
+                    ("regular", protect_regular_targets, ["SEBI", "NSE"]),
+                ):
+                    if not protect:
+                        continue
                     cursor.execute(
                         """
                         SELECT DISTINCT r.target_circular_id
                         FROM circular_references r
                         JOIN circulars c ON c.id = r.target_circular_id
-                        WHERE r.source_circular_id = %s AND c.source = 'SEBI_MASTER'
+                        WHERE r.source_circular_id = %s AND c.source = ANY(%s)
                         """,
-                        (str(source_circular_id),),
+                        (str(source_circular_id), sources),
                     )
                     previous = {str(row[0]) for row in cursor.fetchall()}
                     resolved = {str(ref.target_circular_id) for ref in references}
                     if previous - resolved:
                         raise RuntimeError(
-                            "Unresolved master citation could remove an existing master link; "
+                            f"Unresolved {kind} citation could remove an existing {kind} link; "
                             "review the reference preview before replacement"
                         )
                 cursor.execute(
