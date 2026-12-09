@@ -300,6 +300,7 @@ def _stub_reference_processor(monkeypatch, *, dry_run: bool, extracted):
 
     processor = extractor_module.ReferenceExtractor(object(), dry_run=dry_run)
     processor.reference_repo = Mock()
+    processor.reference_repo.replace_references.side_effect = lambda _, rows, **kwargs: len(rows)
     processor.processor_repo = Mock()
     processor._get_pdf_path = Mock(return_value="/not/a/real/pdf")
     processor._extract_text = Mock(return_value="source circular text")
@@ -321,11 +322,12 @@ def _stub_reference_processor(monkeypatch, *, dry_run: bool, extracted):
     return processor, record
 
 
-def test_default_mode_replaces_references_and_marks_completed(monkeypatch, capsys):
+def test_default_mode_replaces_references_and_marks_completed(monkeypatch, caplog):
     from uuid import uuid4
 
     from ingestion.processor.reference_extractor import EvidenceReference
 
+    caplog.set_level("INFO", logger="ReferenceExtractor")
     processor, record = _stub_reference_processor(
         monkeypatch, dry_run=False,
         extracted=[
@@ -336,7 +338,6 @@ def test_default_mode_replaces_references_and_marks_completed(monkeypatch, capsy
     )
     target_id = uuid4()
     processor._resolve_target.return_value = target_id
-    processor.reference_repo.replace_references.return_value = 1
 
     assert processor.run(record) is True
 
@@ -351,12 +352,13 @@ def test_default_mode_replaces_references_and_marks_completed(monkeypatch, capsy
         record.id, processor.name
     )
     processor.processor_repo.mark_task_failed.assert_not_called()
-    assert '"mode": "WRITE_DB_REPLACE_REFERENCES"' in capsys.readouterr().out
+    assert '"mode": "WRITE_DB_REPLACE_REFERENCES"' in caplog.text
 
 
-def test_dry_run_only_previews_no_reference_or_status_writes(monkeypatch, capsys):
+def test_dry_run_only_previews_no_reference_or_status_writes(monkeypatch, caplog):
     from ingestion.processor.reference_extractor import EvidenceReference
 
+    caplog.set_level("INFO", logger="ReferenceExtractor")
     processor, record = _stub_reference_processor(
         monkeypatch, dry_run=True,
         extracted=[
@@ -369,12 +371,13 @@ def test_dry_run_only_previews_no_reference_or_status_writes(monkeypatch, capsys
     processor.reference_repo.replace_references.assert_not_called()
     processor.processor_repo.mark_task_completed.assert_not_called()
     processor.processor_repo.mark_task_failed.assert_not_called()
-    assert '"mode": "DRY_RUN_NO_DB_WRITES"' in capsys.readouterr().out
+    assert '"mode": "DRY_RUN_NO_DB_WRITES"' in caplog.text
 
 
 def test_zero_extracted_references_succeed_without_replacing_existing_edges(
-    monkeypatch, capsys,
+    monkeypatch, caplog,
 ):
+    caplog.set_level("INFO", logger="ReferenceExtractor")
     processor, record = _stub_reference_processor(
         monkeypatch, dry_run=False, extracted=[],
     )
@@ -385,7 +388,7 @@ def test_zero_extracted_references_succeed_without_replacing_existing_edges(
         record.id, processor.name
     )
     processor.processor_repo.mark_task_failed.assert_not_called()
-    assert '"row_count": 0' in capsys.readouterr().out
+    assert '"row_count": 0' in caplog.text
 
 
 def test_zero_references_dry_run_succeeds_without_any_writes(monkeypatch):
@@ -410,7 +413,6 @@ def test_unresolved_target_is_written_as_null_uuid(monkeypatch):
             )
         ],
     )
-    processor.reference_repo.replace_references.return_value = 1
 
     assert processor.run(record) is True
     _, references = processor.reference_repo.replace_references.call_args.args
@@ -467,7 +469,7 @@ def test_master_only_and_mixed_citations_use_same_classifier():
         assert edges[-1].evidence == quote
 
 
-def test_resolved_master_merges_with_numbered_alias(monkeypatch, capsys):
+def test_resolved_master_merges_with_numbered_alias(monkeypatch, caplog):
     from datetime import date
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -475,6 +477,7 @@ def test_resolved_master_merges_with_numbered_alias(monkeypatch, capsys):
 
     from ingestion.processor.reference_extractor import EvidenceReference
 
+    caplog.set_level("INFO", logger="ReferenceExtractor")
     master = MasterMention(keywords=["Debenture Trustees"], date=date(2025, 8, 13),
                            evidence="Debenture Trustees: Master Circular dated August 13, 2025")
     processor, record = _stub_reference_processor(monkeypatch, dry_run=False, extracted=[
@@ -495,7 +498,7 @@ def test_resolved_master_merges_with_numbered_alias(monkeypatch, capsys):
     _, edges = processor.reference_repo.replace_references.call_args.args
     assert [(e.target_circular_number, e.target_circular_id, e.relationship_type)
             for e in edges] == [(target.circular_id, target.id, "supersedes")]
-    assert '"resolution": "keywords"' in capsys.readouterr().out
+    assert '"resolution": "keywords"' in caplog.text
 
 
 def test_master_resolution_precedence_dates_and_ambiguity():
@@ -692,3 +695,90 @@ def test_failed_master_retries_keep_verified_numbered_and_master_mentions(caplog
     assert edges[1].master.title == title
     assert "chunk=1 attempt=3/3 reason=quote not found in chunk" in caplog.text
     assert "Skipping unverified master citations" in caplog.text
+
+
+@pytest.mark.parametrize("case", [
+    "title", "keywords", "ambiguous", "wrong_date", "self", "number_wins",
+])
+def test_numbered_dated_title_fallback(monkeypatch, caplog, case):
+    from datetime import date
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from ingestion.processor.reference_extractor import EvidenceReference
+
+    caplog.set_level("INFO", logger="ReferenceExtractor")
+    issued = date(2024, 12, 3)
+    title = "Master Circular for Depositories"
+    printed = f"{title} dated December 03, 2024"
+    catalog_title = title
+    if case in {"keywords", "ambiguous"}:
+        issued = date(2023, 10, 12)
+        title = "Master Circular for KYC"
+        printed = f"{title} dated October 12, 2023"
+        catalog_title = "Master Circular on Know Your Client (KYC) norms"
+
+    number = printed.upper()
+    evidence = f"See {printed}. Another circular is dated January 1, 2022."
+    extracted = [EvidenceReference(number, "modifies", evidence)]
+    if case == "title":
+        # The second extraction pass already identified the same circular.
+        master = MasterMention(title=title, date=issued, evidence=printed)
+        extracted.append(EvidenceReference(None, "references", printed, master))
+
+    processor, record = _stub_reference_processor(monkeypatch, dry_run=False, extracted=extracted)
+    record.issue_date = date(2026, 1, 1)
+    target = SimpleNamespace(
+        id=record.id if case == "self" else uuid4(),
+        circular_id="SEBI/HO/MRD/MRD-POD-1/P/CIR/2024/168" if case == "title" else "SEBI/123",
+        title=catalog_title,
+        issue_date=date(2022, 1, 1) if case == "wrong_date" else issued,
+    )
+    candidates = [target]
+    if case == "ambiguous":
+        candidates.append(SimpleNamespace(id=uuid4(), title="KYC rules", issue_date=issued))
+    processor.circular_repo = Mock()
+    processor.circular_repo.list_records.side_effect = (
+        lambda source: candidates if source == "SEBI_MASTER" else []
+    )
+    processor.reference_repo.replace_references.return_value = 1
+    if case == "number_wins":
+        processor._resolve_target.return_value = target.id
+
+    assert processor.run(record)
+    processor._resolve_target.assert_called_once_with(number, record.source)
+    if case == "self":
+        processor.reference_repo.replace_references.assert_not_called()
+        return
+    _, rows = processor.reference_repo.replace_references.call_args.args
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.relationship_type == "modifies"
+    if case == "number_wins":
+        processor.circular_repo.list_records.assert_not_called()
+        assert (row.target_circular_number, row.target_circular_id) == (number, target.id)
+    elif case in {"ambiguous", "wrong_date"}:
+        assert (row.target_circular_number, row.target_circular_id) == (number, None)
+    else:
+        assert (row.target_circular_number, row.target_circular_id) == (target.circular_id, target.id)
+        assert f"resolution={case}" in caplog.text
+        assert processor.circular_repo.list_records.call_count == 3
+
+
+def test_dated_fallback_reuses_verified_subject_and_ignores_nearby_dates():
+    from datetime import date
+    from ingestion.processor.reference_extractor import _dated_title_fallback
+
+    title = "Master Circular for Know Your Client (KYC)"
+    quote = f"{title} dated October 12, 2023"
+    master = MasterMention(title=title, date=date(2023, 10, 12), keywords=["KYC"], evidence=quote)
+    evidence = f"{quote}. See also SEBI/123 dated October 12, 2023."
+    recovered = _dated_title_fallback(quote.upper(), evidence, [master])
+    assert recovered.keywords == ["KYC"]
+    assert recovered.date == master.date
+    assert recovered.evidence == quote
+    assert _dated_title_fallback("SEBI/123", evidence, [master]) is None
+    assert _dated_title_fallback(quote, "Unrelated citation", [master]) is None
+    invalid = f"{title} dated February 31, 2023"
+    assert _dated_title_fallback(invalid, invalid, []) is None

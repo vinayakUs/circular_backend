@@ -55,7 +55,7 @@ FULL_DOCUMENT_CONTEXT_LIMIT = 12000
 
 class ReferenceMention(BaseModel):
     circular_number: str = Field(
-        description="The circular identifier EXACTLY as printed in the document."
+        description="Only the printed identifier. Exclude the title, sentence and issue date."
     )
     evidence: str = Field(
         default="",
@@ -127,8 +127,15 @@ Only populate circular_number with an explicitly printed circular identifier.
 Never use a standalone date in any format as circular_number, even after
 "circular", "circulars dated" or "dated". Skip references identified only by
 title, subject or date. Preserve years and date-like parts inside a genuine ID.
+Never copy a citation sentence into circular_number. A title followed by
+"dated <issue date>" still has no identifier. Omit that mention, even on retry.
+If a number is printed beside the title, copy only that number.
 
 Examples:
+- "Master Circular for Depositories dated December 03, 2024" -> {"mentions": []}
+- "Master Circular for KYC dated October 12, 2023" -> {"mentions": []}
+- "Master Circular for Depositories ref. SEBI/HO/MRD/MRD-PoD-1/P/CIR/2024/168"
+  -> extract only SEBI/HO/MRD/MRD-PoD-1/P/CIR/2024/168.
 - "SEBI circulars dated Dec 10, 2024 and Feb 11, 2026" -> {"mentions": []}
 - "NSE/COMP/24334 dated Dec 10, 2024" -> extract only NSE/COMP/24334.
 
@@ -152,7 +159,8 @@ circulars and master circulars. Exclude the current
 document's heading and references to itself. The current document can itself
 cite an earlier edition. Ignore circulars issued by other issuers.
 For each distinct citation return:
-- title: the full cited title as printed, or null. Never construct a title.
+- title: copy only the cited title, or null. Exclude the surrounding sentence,
+  reference number and trailing "dated <issue date>". Never construct a title.
 - keywords: distinctive subject phrases copied from the citation or immediate
   context that identify the circular, such as "Debenture Trustees". Skip generic
   phrases such as "market stakeholders" and "Master Circular". When a title
@@ -162,6 +170,9 @@ For each distinct citation return:
   for compliance, commencement or the current document.
 - evidence: a short, continuous verbatim passage containing the citation and
   supporting the fields. Preserve separate passages for distinct actions.
+For "Master Circular for Depositories dated December 03, 2024", use
+title="Master Circular for Depositories", keywords=["Depositories"],
+date="2024-12-03". Keep the full dated citation in evidence.
 A named title, a cited issue date or a distinctive subject is necessary. A
 repeated "such circular" alone does not identify a new target. Include
 all eligible citations even if a different circular in the excerpt has a number.
@@ -415,6 +426,13 @@ def contains_phrase(text: str, phrase: str) -> bool:
     return re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text) is not None
 
 
+def _parse_printed_date(raw: str) -> Date | None:
+    try:
+        return parse(raw, dayfirst=raw[0].isdigit() and not raw[:4].isdigit()).date()
+    except ValueError:
+        return None
+
+
 def issue_date_in_quote(quote: str, expected: Date) -> bool:
     previous_issue_end = None
     for match in _PRINTED_DATE.finditer(quote):
@@ -436,13 +454,11 @@ def issue_date_in_quote(quote: str, expected: Date) -> bool:
                                  r"applicable from|until|on or before|with effect|w\.e\.f)\b",
                                  citation)):
                 continue
-        raw = match.group()
-        try:
-            parsed = parse(raw, dayfirst=raw[0].isdigit() and not raw[:4].isdigit())
-        except ValueError:
+        parsed = _parse_printed_date(match.group())
+        if parsed is None:
             continue
         previous_issue_end = match.end()
-        if parsed.date() == expected:
+        if parsed == expected:
             return True
     return False
 
@@ -480,6 +496,42 @@ def _master_title_key(title: str) -> str:
     if words[:3] == ["sebi", "master", "circular"]:
         words = words[1:]
     return " ".join(words)
+
+
+def _dated_title_fallback(
+    number: str, evidence: str, masters: list[MasterMention],
+) -> MasterMention | None:
+    """Recover a dated title returned in the number field, using only that citation."""
+    if "dated" not in number.casefold():
+        return None
+    span = _find_identifier_span(evidence, number)
+    if span is None:
+        return None
+    quote = evidence[slice(*span)]
+    title, separator, raw_date = normalized(quote).rpartition(" dated ")
+    title = title.rstrip(" ,")
+    raw_date = raw_date.strip(" ,.:()")
+    if not separator or not MASTER_LABEL.search(title) or not _PRINTED_DATE.fullmatch(raw_date):
+        return None
+    issued = _parse_printed_date(raw_date)
+    if issued is None:
+        return None
+
+    # Reuse verified phrases for this edition. If the model supplied none,
+    # keep the whole subject together, e.g. "Mutual Funds" or "KYC".
+    key = _master_title_key(title)
+    keywords = [
+        phrase for master in masters
+        if master.date == issued and _master_title_key(master.title or "") == key
+        for phrase in master.keywords if contains_phrase(title, normalized(phrase))
+    ]
+    if not keywords:
+        subject = re.fullmatch(r"(?:sebi )?(?:master )?circular (?:for|on) (.+)", title)
+        if subject:
+            keywords = [subject.group(1)]
+    return ground_master(
+        MasterMention(title=title, date=issued, keywords=keywords, evidence=quote), quote,
+    )
 
 
 def resolve_master(
@@ -807,32 +859,43 @@ class ReferenceExtractor(BaseProcessor):
 
         resolved_ids: dict[str, UUID | None] = {}
         master_records: list[CircularRecord] | None = None
+        masters = [item.master for item in extracted if item.master is not None]
         unresolved = []
         rows = {}
         for item in extracted:
             number = item.circular_number
             details = {}
-            if item.master:
-                if master_records is None:
-                    master_records = [
-                        candidate
-                        for source in ("SEBI_MASTER", "SEBI", "NSE")
-                        for candidate in self.circular_repo.list_records(source=source)
-                    ]
-                target, reason = resolve_master(item.master, master_records, record)
-                details = {"master": item.master.model_dump(mode="json"), "resolution": reason}
-                if target is None:
-                    if reason != "self-reference":
-                        unresolved.append(details)
-                    continue
-                number, target_id = target.circular_id, target.id
-            else:
+            master = item.master
+            target_id = None
+            if master is None:
                 if number is None:
                     raise ValueError("Numbered citation is missing its identifier")
                 key = _identifier_key(number)
                 if key not in resolved_ids:
                     resolved_ids[key] = self._resolve_target(number, record.source)
                 target_id = resolved_ids[key]
+                if target_id is None:
+                    master = _dated_title_fallback(number, item.evidence, masters)
+
+            if master is not None:
+                if master_records is None:
+                    master_records = [
+                        candidate
+                        for source in ("SEBI_MASTER", "SEBI", "NSE")
+                        for candidate in self.circular_repo.list_records(source=source)
+                    ]
+                target, reason = resolve_master(master, master_records, record)
+                details = {"master": master.model_dump(mode="json"), "resolution": reason}
+                if item.master is None:
+                    self.logger.info("Dated title fallback circular=%r resolution=%s", number, reason)
+                if reason == "self-reference":
+                    continue
+                if target is not None:
+                    number, target_id = target.circular_id, target.id
+                elif item.master is not None:
+                    unresolved.append(details)
+                    continue
+                # A failed numbered fallback retains its original number and NULL UUID.
             if target_id == record.id:
                 continue
 
@@ -840,7 +903,7 @@ class ReferenceExtractor(BaseProcessor):
             # can refer to one master. Prefer the catalog number for that master.
             identity = target_id or _identifier_key(number)
             key = (identity, item.relationship_type)
-            if key not in rows or item.master:
+            if key not in rows or master:
                 rows[key] = {
                     "source_circular_id": str(record.id),
                     "target_circular_id": target_id,
