@@ -38,7 +38,7 @@ def run_circular_digest(
     """Jobs enqueued — 0 on re-runs: the idempotency key collides."""
 
     if issued_days < 1:
-        raise ValueError("issue_date must be at least 1")
+        raise ValueError("issued_days must be at least 1")
     
     prefs_repo = UserNotificationPrefsRepository(ctx.pool)
     items_repo = ActionItemRepository(ctx.pool)

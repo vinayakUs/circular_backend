@@ -97,10 +97,9 @@
                                 </tr>
                                 {% endfor %}
                             </table>
-                            {% else %}
                             {% elif issued_from is defined %}
                             <p style="margin: 28px 0 0; font-size: 14px;">No upcoming deadlines in {{ window_phrase }}.</p>
-
+                            {% else %}
                             <!-- Quiet state -->
                             <p style="margin: 28px 0 0 0; font-size: 15px; color: #171717; line-height: 1.6;">
                                 All quiet on the exchange front.</p>
