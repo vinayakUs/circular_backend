@@ -48,14 +48,45 @@
                                 {% endif %}
                             </h2>
 
-                            {% for c in issued_circulars %}
-                            <p style="margin: 8px 0; font-size: 14px;">
-                                <a href="{{ base_url }}/circular/{{ c.circular_id }}" style="color: #171717;">{{ c.title }}</a>
-                                &middot; {{ c.source }} &middot; {{ c.issue_date }}
-                            </p>
+                            {% if issued_circulars %}
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                                style="margin-top: 20px; border-top: 1px solid #e8e8e8;">
+                                {% for c in issued_circulars %}
+                                <tr>
+                                    <td valign="top"
+                                        style="padding: 12px 0;{% if not loop.last %} border-bottom: 1px solid #f2f2f2;{% endif %}">
+                                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                                            <tr>
+                                                <td valign="top" style="padding-right: 16px;">
+                                                    <div><a href="{{ base_url }}/circular/{{ c.circular_id }}"
+                                                            style="font-size: 14px; font-weight: 600; color: #171717; text-decoration: underline; text-decoration-color: #c9c9c9; text-underline-offset: 3px;">{{ c.title }}</a>
+                                                    </div>
+                                                    {% if c.full_reference|default('') %}
+                                                    <div style="margin-top: 3px; font-size: 12px; color: #666; overflow-wrap: anywhere;">
+                                                        Circular no. {{ c.full_reference }}</div>
+                                                    {% endif %}
+                                                    {% if c.department|default('') %}
+                                                    <div style="margin-top: 3px; font-size: 12px; color: #8f8f8f;">
+                                                        {{ c.department }}</div>
+                                                    {% endif %}
+                                                </td>
+                                                <td valign="top" align="right" style="white-space: nowrap;">
+                                                    <div style="font-size: 12px; font-weight: 600; color: #171717;">
+                                                        {{ c.issue_date }}</div>
+                                                    {% if c.source %}
+                                                    <div style="margin-top: 3px; font-size: 12px; color: #8f8f8f;">
+                                                        {{ c.source }}</div>
+                                                    {% endif %}
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </table>
                             {% else %}
                             <p style="margin: 8px 0; font-size: 14px;">No circulars matched your persona for this period.</p>
-                            {% endfor %}
+                            {% endif %}
                             {% endif %}
 
                             {% if deadlines %}

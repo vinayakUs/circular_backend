@@ -74,6 +74,8 @@ def run_circular_digest(
                 {
                     "circular_id": str(record.id),
                     "title": record.title,
+                    "full_reference": record.full_reference or record.circular_id,
+                    "department": record.department,
                     "source": record.source,
                     "issue_date": record.issue_date.isoformat(),
                 }
