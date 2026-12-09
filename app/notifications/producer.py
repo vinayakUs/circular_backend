@@ -69,9 +69,9 @@ class Job:
 SCHEDULE: list[Job] = [
     Job("source-circulars", always(), run_source_circulars),
     Job("daily-digest", daily_ist("08:00"),
-        partial(run_circular_digest, cadence="daily", window_days=7)),
+        partial(run_circular_digest, cadence="daily", window_days=7, issued_days=1)),
     Job("weekly-digest", weekly_ist(0, "08:00"),          # Mondays
-        partial(run_circular_digest, cadence="weekly", window_days=14)),
+        partial(run_circular_digest, cadence="weekly", window_days=14, issued_days=7)),
     Job("topic-digest-daily", daily_ist("08:00"),
         partial(run_topic_digest, alert_level="DAILY", window_days=10000)),
     Job("topic-digest-weekly", weekly_ist(0, "08:00"),          # Mondays

@@ -39,6 +39,25 @@
                                 </tr>
                             </table>
 
+                            {% if issued_from is defined %}
+                            <h2 style="margin: 28px 0 8px; font-size: 15px;">
+                                {% if issued_from == issued_through %}
+                                    Circulars issued on {{ issued_from }}
+                                {% else %}
+                                    Circulars issued from {{ issued_from }} through {{ issued_through }}
+                                {% endif %}
+                            </h2>
+
+                            {% for c in issued_circulars %}
+                            <p style="margin: 8px 0; font-size: 14px;">
+                                <a href="{{ base_url }}/circular/{{ c.circular_id }}" style="color: #171717;">{{ c.title }}</a>
+                                &middot; {{ c.source }} &middot; {{ c.issue_date }}
+                            </p>
+                            {% else %}
+                            <p style="margin: 8px 0; font-size: 14px;">No circulars matched your persona for this period.</p>
+                            {% endfor %}
+                            {% endif %}
+
                             {% if deadlines %}
                             <!-- Lede -->
                             <p style="margin: 28px 0 0 0; font-size: 15px; color: #171717; line-height: 1.6;">
@@ -79,6 +98,9 @@
                                 {% endfor %}
                             </table>
                             {% else %}
+                            {% elif issued_from is defined %}
+                            <p style="margin: 28px 0 0; font-size: 14px;">No upcoming deadlines in {{ window_phrase }}.</p>
+
                             <!-- Quiet state -->
                             <p style="margin: 28px 0 0 0; font-size: 15px; color: #171717; line-height: 1.6;">
                                 All quiet on the exchange front.</p>

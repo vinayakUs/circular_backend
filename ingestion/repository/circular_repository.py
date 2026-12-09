@@ -574,7 +574,7 @@ class CircularRepository:
         sources: list[ExchangeSource] | None = None,
         from_date: date | None = None,
         to_date: date | None = None,
-        limit: int = 10,
+        limit: int | None = 10,
         offset: int = 0,
     ) -> tuple[list[CircularRecord], int]:
         """Return (rows, total) for the circulars matched to one persona.

@@ -12,6 +12,7 @@ from app.notifications.topics.user_notification_prefs_repository import (
 from app.services.personas import get_personas
 from config import Config
 from ingestion.repository.action_item_repository import ActionItemRepository
+from ingestion.repository.circular_repository import CircularRepository
 
 if TYPE_CHECKING:
     from app.notifications.producer import Ctx
@@ -32,8 +33,13 @@ def run_circular_digest(
     *,
     cadence: str,
     window_days: int,
-) -> int:
+    issued_days: int,
+    ) -> int:
     """Jobs enqueued — 0 on re-runs: the idempotency key collides."""
+
+    if issued_days < 1:
+        raise ValueError("issue_date must be at least 1")
+    
     prefs_repo = UserNotificationPrefsRepository(ctx.pool)
     items_repo = ActionItemRepository(ctx.pool)
 
@@ -42,6 +48,10 @@ def run_circular_digest(
         return 0
 
     today = now.astimezone(IST).date()
+    issued_from = today - timedelta(days=issued_days)
+    issued_through = today - timedelta(days=1)
+    circular_repo = CircularRepository(ctx.pool)
+    issued_cache: dict[str, list[dict[str, str]]] = {}
     deadline_cache: dict[str, list] = {}
 
     enqueued = 0
@@ -53,6 +63,22 @@ def run_circular_digest(
                 to_date=today + timedelta(days=window_days),
             )
             deadline_cache[persona_slug] = rows
+        if persona_slug not in issued_cache:
+            records, _ = circular_repo.list_for_persona(
+                persona_slug=persona_slug,
+                from_date=issued_from,
+                to_date=issued_through,
+                limit=None,
+            )
+            issued_cache[persona_slug] = [
+                {
+                    "circular_id": str(record.id),
+                    "title": record.title,
+                    "source": record.source,
+                    "issue_date": record.issue_date.isoformat(),
+                }
+                for record in records
+            ]
         rows = deadline_cache[persona_slug]
 
         deadlines = [
@@ -81,6 +107,9 @@ def run_circular_digest(
                     "window_days": window_days,
                     "window_phrase": WINDOW_PHRASES[cadence],
                     "deadlines": deadlines,
+                    "issued_from": issued_from.isoformat(),
+                    "issued_through": issued_through.isoformat(),
+                    "issued_circulars": issued_cache[persona_slug],
                 },
                 idempotency_key=f"{cadence}-digest:{user_id}:{today.isoformat()}",
             )
