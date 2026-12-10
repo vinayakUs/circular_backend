@@ -6,7 +6,7 @@ import { CircularfilterstateService } from '../services/circularfilterstate.serv
 import { Router, RouterModule } from '@angular/router';
 import { debounceTime, distinctUntilChanged, EMPTY, finalize, switchMap } from 'rxjs';
 import { ReactiveFormsModule } from '@angular/forms';
-import { ExchangeSource, exchangeLabel, normalizeSource } from '../util/source.util';
+import { ExchangeSource, normalizeSource } from '../util/source.util';
 
 @Component({
   selector: 'app-allcirculars',
@@ -37,20 +37,9 @@ export class AllCircularsComponent implements OnInit {
   // circularNoSelected: string[] = [];
   signatoryOptions: string[] = [];
   departmentOptions: string[] = [];
-  // exchanges = Object.values(ExchangeSource);
-  // readonly ExchangeSource = ExchangeSource; 
-  exchanges = Object.keys(ExchangeSource) as (keyof typeof ExchangeSource)[];
+  readonly exchanges = [ExchangeSource.SEBI, ExchangeSource.NSE, ExchangeSource.MASTER];
+  readonly sourceLabel = normalizeSource;
 
-
-  // readonly exchanges: {
-  //   key: ExchangeSourceKey;
-  //   value: ExchangeSource;
-  // }[] = Object.entries(ExchangeSource).map(([key, value]) => ({
-  //   key: key as ExchangeSourceKey,
-  //   value
-  // }));
-
-  // exchanges = Object.keys(ExchangeSource) as (keyof typeof ExchangeSource)[];
   isSearching = false;
   circulars: Circular[] = [];
   circularNoOptions: CircularDbLookupItem[] = [];
@@ -96,14 +85,12 @@ export class AllCircularsComponent implements OnInit {
     return this.pagination.offset + this.pagination.limit < this.total;
   }
 
-  getExchangeValue(key: string): ExchangeSource {
-    return ExchangeSource[key as keyof typeof ExchangeSource];
-  }
-
-  exchangeLabel = exchangeLabel;
-
   ngOnInit(): void {
     console.log('Initial filters:', this.state.filters);
+    if (this.state.filters.source === ExchangeSource.ALL) {
+      this.state.filters.source = ExchangeSource.SEBI;
+      this.state.filters.department = '';
+    }
     this.showCustomDateRange = false;
     this.selectedDatePreset = this.matchingDatePreset();
     if (this.isCustomDateSelected) {
@@ -231,9 +218,14 @@ export class AllCircularsComponent implements OnInit {
     });
   }
 
-  loadDepartmentOptions(source: ExchangeSource): void {
-    this.apiService.getCircularDepartments(source).subscribe({
+  loadDepartmentOptions(source: ExchangeSource, applyFiltersOnLoad = false): void {
+    this.apiService.getCircularDepartments(source).pipe(
+      finalize(() => {
+        if (applyFiltersOnLoad && source === this.state.filters.source) this.onApply();
+      })
+    ).subscribe({
       next: (data) => {
+        if (source !== this.state.filters.source) return;
         this.departmentOptions = data.items.map(i => i.name);
         // Drop a previously-selected department that is no longer valid for the new source.
         if (this.state.filters.department && !this.departmentOptions.includes(this.state.filters.department)) {
@@ -241,7 +233,7 @@ export class AllCircularsComponent implements OnInit {
         }
       },
       error: () => {
-        this.departmentOptions = [];
+        if (source === this.state.filters.source) this.departmentOptions = [];
       }
     });
   }
@@ -494,9 +486,13 @@ export class AllCircularsComponent implements OnInit {
   }
 
   onExchangeChange(value: ExchangeSource): void {
+    if (value === this.state.filters.source) return;
     this.state.filters.source = value;
-    this.loadDepartmentOptions(value);
-    this.onApply();
+    this.departmentOptions = [];
+    this.closeDepartmentDropdown();
+    const hasDepartment = this.hasDepartment;
+    this.loadDepartmentOptions(value, hasDepartment);
+    if (!hasDepartment) this.onApply();
   }
 
   onApply(): void {

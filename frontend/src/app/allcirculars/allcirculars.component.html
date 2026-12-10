@@ -4,63 +4,88 @@
   <main class="main-content">
     <section class="header-section">
       <h1 class="page-title">Circulars</h1>
-      <p class="page-subtitle">Browse circulars from NSE and SEBI</p>
 
       <section class="circulars-section">
         <div class="content-grid">
           <section class="browse-filters" aria-label="Circular filters">
-            <div class="browse-filter-row">
-              <span class="filter-label" id="circular-source-label">Source</span>
-              <div class="filter-tabs horizontal" role="group" aria-labelledby="circular-source-label">
-                <button
-                  *ngFor="let key of exchanges"
-                  type="button"
-                  class="filter-tab"
-                  [class.active]="state.filters.source === getExchangeValue(key)"
-                  [attr.aria-pressed]="state.filters.source === getExchangeValue(key)"
-                  (click)="onExchangeChange(getExchangeValue(key))"
-                >
-                  {{ exchangeLabel(key) }}
-                </button>
-              </div>
-            </div>
-
-            <div class="browse-filter-row">
-              <label class="filter-label" for="circular-department">Issuing department</label>
-              <select
-                id="circular-department"
-                class="browse-department"
-                [ngModel]="state.filters.department"
-                (ngModelChange)="onDepartmentSelect($event)"
+            <div class="browse-sources" role="group" aria-label="Source">
+              <button
+                *ngFor="let source of exchanges"
+                type="button"
+                [attr.aria-pressed]="state.filters.source === source"
+                (click)="onExchangeChange(source)"
               >
-                <option value="">All departments</option>
-                <option *ngFor="let department of departmentOptions" [value]="department">
-                  {{ department }}
-                </option>
-              </select>
+                {{ sourceLabel(source) }}
+              </button>
             </div>
 
-            <div class="browse-filter-row">
-              <label class="filter-label" for="circular-search">Search</label>
-              <div>
-                <div class="browse-search">
-                  <input
-                    id="circular-search"
-                    class="search-field"
-                    type="search"
-                    placeholder="Search by circular number or keyword"
-                    aria-describedby="circular-search-status"
-                    disabled
-                  />
-                  <button class="browse-search-button" type="button" disabled>Search</button>
-                </div>
-                <p class="browse-search-status" id="circular-search-status">Search coming soon</p>
+            <div
+              #departmentPicker
+              class="multi-select browse-department"
+              (focusout)="!departmentPicker.contains($any($event.relatedTarget)) && closeDepartmentDropdown()"
+              (keydown.escape)="closeDepartmentDropdown(); departmentTrigger.focus()"
+            >
+              <button
+                #departmentTrigger
+                class="multi-select-trigger"
+                type="button"
+                [attr.aria-expanded]="showDepartmentDropdown"
+                [attr.aria-controls]="showDepartmentDropdown ? 'circular-departments' : null"
+                [attr.aria-label]="'Issuing department: ' + (state.filters.department || 'All departments')"
+                (click)="toggleDepartmentDropdown()"
+              >
+                <span class="multi-select-value">{{ state.filters.department || 'All departments' }}</span>
+                <svg class="multi-select-caret" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </button>
+
+              <div
+                *ngIf="showDepartmentDropdown"
+                id="circular-departments"
+                class="multi-select-dropdown"
+                role="group"
+                aria-label="Issuing department"
+              >
+                <button
+                  class="multi-select-option"
+                  type="button"
+                  [attr.aria-pressed]="!state.filters.department"
+                  (click)="departmentTrigger.focus(); onDepartmentSelect('')"
+                >
+                  All departments
+                </button>
+                <button
+                  *ngFor="let department of departmentOptions"
+                  class="multi-select-option"
+                  type="button"
+                  [attr.aria-pressed]="state.filters.department === department"
+                  (click)="departmentTrigger.focus(); onDepartmentSelect(department)"
+                >
+                  {{ department }}
+                </button>
+                <p class="multi-select-empty" *ngIf="departmentOptions.length === 0">
+                  No departments available
+                </p>
               </div>
+            </div>
+
+            <div class="browse-search">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.4" />
+                <path d="m10 10 3 3" fill="none" stroke="currentColor" stroke-width="1.4" />
+              </svg>
+              <input
+                class="search-field"
+                type="search"
+                aria-label="Search circulars (unavailable)"
+                placeholder="Search unavailable"
+                disabled
+              />
             </div>
           </section>
 
           <div class="results-panel">
-            <div class="filter-label">All Circulars</div>
             <div
               class="results-empty"
               *ngIf="!loading && circulars.length === 0"
