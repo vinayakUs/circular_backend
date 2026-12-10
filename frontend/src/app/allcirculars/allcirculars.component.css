@@ -224,6 +224,96 @@
   color: #71717a;
 }
 
+.browse-dates {
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: #52525b;
+  font-size: 13px;
+}
+
+.browse-date-label {
+  margin-inline-end: 5px;
+  font-weight: 500;
+}
+
+.browse-date-option {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid #e4e4e7;
+  border-radius: 5px;
+  background: #fff;
+  color: #3f3f46;
+  font: inherit;
+  cursor: pointer;
+}
+
+.browse-date-option:hover:not(:disabled) {
+  background: #f4f4f5;
+}
+
+.browse-date-option[aria-pressed="true"],
+.browse-date-option[aria-expanded="true"],
+.browse-date-option.has-custom-date {
+  border-color: #a1a1aa;
+  background: #f4f4f5;
+  color: #18181b;
+}
+
+.browse-dates .browse-date-popover {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  right: auto;
+  box-sizing: border-box;
+  width: 300px;
+  max-width: 100%;
+  padding: 10px;
+}
+
+.browse-date-popover input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border: 1px solid #e4e4e7;
+  border-radius: 5px;
+  font: inherit;
+}
+
+.browse-date-popover button {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
+.browse-date-popover button:disabled {
+  color: #71717a;
+  cursor: default;
+}
+
+.browse-date-summary,
+.browse-date-clear {
+  margin-inline-start: 5px;
+}
+
+.browse-date-clear {
+  min-height: 28px;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.browse-date-clear:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 650px) {
   .browse-filters {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

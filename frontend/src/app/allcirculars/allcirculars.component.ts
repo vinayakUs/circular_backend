@@ -28,6 +28,8 @@ export class AllCircularsComponent implements OnInit {
   showDepartmentDropdown = false;
   showMoreFilters = false;
   showCustomDateRange = false;
+  draftFromDate = '';
+  draftToDate = '';
   private calendarStartSelection = '';
   selectedDatePreset = '';
   calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -47,14 +49,18 @@ export class AllCircularsComponent implements OnInit {
 
   circNoSearchControl = new FormControl('');
 
+  readonly recentDatePresets = [
+    { value: '1d', label: '1D' },
+    { value: '1w', label: '1W' },
+    { value: '1m', label: '1M' },
+    { value: '3m', label: '3M' },
+    { value: '6m', label: '6M' }
+  ];
+
   get datePresets(): Array<{ value: string; label: string }> {
     const year = new Date().getFullYear();
     return [
-      { value: '1d', label: '1D' },
-      { value: '1w', label: '1W' },
-      { value: '1m', label: '1M' },
-      { value: '3m', label: '3M' },
-      { value: '6m', label: '6M' },
+      ...this.recentDatePresets,
       { value: 'cy', label: String(year) },
       { value: 'cy-1', label: String(year - 1) },
       { value: 'cy-2', label: String(year - 2) }
@@ -201,8 +207,8 @@ export class AllCircularsComponent implements OnInit {
       this.showDepartmentDropdown = false;
     }
 
-    if (this.showCustomDateRange && !target.closest('.calendar-popover')) {
-      this.showCustomDateRange = false;
+    if (this.showCustomDateRange && !target.closest('.browse-custom-date')) {
+      this.closeCustomDateRange();
     }
   }
 
@@ -365,11 +371,37 @@ export class AllCircularsComponent implements OnInit {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const range = this.rangeForDatePreset(value, today);
-    this.state.filters.selectedyear = null;
-    this.state.filters.from_date = this.toCalendarDateValue(range.from);
-    this.state.filters.to_date = this.toCalendarDateValue(range.to);
-    this.selectedDatePreset = value;
+    this.applyDateRange(this.toCalendarDateValue(range.from), this.toCalendarDateValue(range.to), value);
+  }
+
+  toggleCustomDateRange(): void {
+    if (this.showCustomDateRange) {
+      this.closeCustomDateRange();
+      return;
+    }
+    this.draftFromDate = this.state.filters.from_date;
+    this.draftToDate = this.state.filters.to_date;
+    this.showCustomDateRange = true;
+  }
+
+  closeCustomDateRange(): void {
     this.showCustomDateRange = false;
+  }
+
+  get canApplyCustomDateRange(): boolean {
+    return !!this.draftFromDate && !!this.draftToDate && this.draftFromDate <= this.draftToDate;
+  }
+
+  applyCustomDateRange(): void {
+    if (this.canApplyCustomDateRange) this.applyDateRange(this.draftFromDate, this.draftToDate);
+  }
+
+  private applyDateRange(fromDate: string, toDate: string, preset = ''): void {
+    this.state.filters.selectedyear = null;
+    this.state.filters.from_date = fromDate;
+    this.state.filters.to_date = toDate;
+    this.selectedDatePreset = preset;
+    this.closeCustomDateRange();
     this.calendarStartSelection = '';
     this.onApply();
   }
@@ -433,13 +465,7 @@ export class AllCircularsComponent implements OnInit {
   }
 
   clearDateRange(): void {
-    this.state.filters.from_date = '';
-    this.state.filters.to_date = '';
-    this.state.filters.selectedyear = null;
-    this.selectedDatePreset = '';
-    this.showCustomDateRange = false;
-    this.calendarStartSelection = '';
-    this.onApply();
+    this.applyDateRange('', '');
   }
 
   clearCircularNos(): void {

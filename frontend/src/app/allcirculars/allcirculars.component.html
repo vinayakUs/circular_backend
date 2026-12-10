@@ -83,6 +83,58 @@
                 disabled
               />
             </div>
+
+            <div class="browse-dates" role="group" aria-labelledby="circular-date-label">
+              <span class="browse-date-label" id="circular-date-label">Date</span>
+              <button
+                *ngFor="let preset of recentDatePresets"
+                type="button"
+                class="browse-date-option"
+                [attr.aria-pressed]="selectedDatePreset === preset.value"
+                (click)="selectDatePreset(preset.value)"
+              >
+                {{ preset.label }}
+              </button>
+              <div
+                class="browse-custom-date"
+                (keydown.escape)="closeCustomDateRange(); customDateTrigger.focus()"
+              >
+                <button
+                  #customDateTrigger
+                  type="button"
+                  class="browse-date-option"
+                  [class.has-custom-date]="isCustomDateSelected"
+                  [attr.aria-expanded]="showCustomDateRange"
+                  [attr.aria-controls]="showCustomDateRange ? 'circular-custom-date' : null"
+                  (click)="toggleCustomDateRange()"
+                >
+                  Custom
+                </button>
+                <form
+                  *ngIf="showCustomDateRange"
+                  id="circular-custom-date"
+                  class="browse-date-popover multi-select-dropdown"
+                  aria-label="Custom date range"
+                  (ngSubmit)="applyCustomDateRange(); customDateTrigger.focus()"
+                >
+                  <label>
+                    From
+                    <input type="date" name="fromDate" [(ngModel)]="draftFromDate" [attr.max]="draftToDate || null" required />
+                  </label>
+                  <label>
+                    To
+                    <input type="date" name="toDate" [(ngModel)]="draftToDate" [attr.min]="draftFromDate || null" required />
+                  </label>
+                  <button type="submit" class="browse-date-option" [disabled]="!canApplyCustomDateRange">
+                    Apply dates
+                  </button>
+                </form>
+              </div>
+              <span *ngIf="isCustomDateSelected" class="browse-date-summary">{{ customDateLabel }}</span>
+              <button *ngIf="hasDateRange" type="button" class="browse-date-clear" (click)="clearDateRange()">
+                Clear dates
+              </button>
+            </div>
           </section>
 
           <div class="results-panel">
@@ -92,7 +144,7 @@
             >
               <p class="results-empty-title">No circulars to show yet</p>
               <p class="results-empty-hint">
-                Try a different source or issuing department.
+                Try a different source, department, or date range.
               </p>
             </div>
 
