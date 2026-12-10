@@ -26,6 +26,7 @@ export class AllCircularsComponent implements OnInit {
   showSignatoryDropdown = false;
   showCircNoDropdown = false;
   showDepartmentDropdown = false;
+  showApplicabilityDropdown = false;
   showMoreFilters = false;
   showCustomDateRange = false;
   draftFromDate = '';
@@ -41,6 +42,15 @@ export class AllCircularsComponent implements OnInit {
   departmentOptions: string[] = [];
   readonly exchanges = [ExchangeSource.SEBI, ExchangeSource.NSE, ExchangeSource.MASTER];
   readonly sourceLabel = normalizeSource;
+  readonly applicabilityOptions = [
+    { label: 'Any', value: null },
+    { label: 'Yes', value: true },
+    { label: 'No', value: false }
+  ];
+
+  get applicabilityLabel(): string {
+    return this.applicabilityOptions.find(option => option.value === this.state.filters.applicable_to_nse)?.label ?? 'Any';
+  }
 
   isSearching = false;
   circulars: Circular[] = [];
@@ -205,6 +215,10 @@ export class AllCircularsComponent implements OnInit {
 
     if (this.showDepartmentDropdown && !target.closest('.multi-select')) {
       this.showDepartmentDropdown = false;
+    }
+
+    if (this.showApplicabilityDropdown && !target.closest('.browse-applicability')) {
+      this.showApplicabilityDropdown = false;
     }
 
     if (this.showCustomDateRange && !target.closest('.browse-custom-date')) {
@@ -507,6 +521,8 @@ export class AllCircularsComponent implements OnInit {
   }
 
   onApplicableToNseChange(value: boolean | null): void {
+    this.showApplicabilityDropdown = false;
+    if (this.state.filters.applicable_to_nse === value) return;
     this.state.filters.applicable_to_nse = value;
     this.onApply();
   }

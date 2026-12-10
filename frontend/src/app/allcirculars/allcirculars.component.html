@@ -21,7 +21,7 @@
 
             <div
               #departmentPicker
-              class="multi-select browse-department"
+              class="multi-select browse-picker browse-department"
               (focusout)="!departmentPicker.contains($any($event.relatedTarget)) && closeDepartmentDropdown()"
               (keydown.escape)="closeDepartmentDropdown(); departmentTrigger.focus()"
             >
@@ -84,56 +84,97 @@
               />
             </div>
 
-            <div class="browse-dates" role="group" aria-labelledby="circular-date-label">
-              <span class="browse-date-label" id="circular-date-label">Date</span>
-              <button
-                *ngFor="let preset of recentDatePresets"
-                type="button"
-                class="browse-date-option"
-                [attr.aria-pressed]="selectedDatePreset === preset.value"
-                (click)="selectDatePreset(preset.value)"
-              >
-                {{ preset.label }}
-              </button>
-              <div
-                class="browse-custom-date"
-                (keydown.escape)="closeCustomDateRange(); customDateTrigger.focus()"
-              >
+            <div class="browse-secondary-filters">
+              <div class="browse-dates" role="group" aria-labelledby="circular-date-label">
+                <span class="browse-date-label" id="circular-date-label">Date</span>
                 <button
-                  #customDateTrigger
+                  *ngFor="let preset of recentDatePresets"
                   type="button"
                   class="browse-date-option"
-                  [class.has-custom-date]="isCustomDateSelected"
-                  [attr.aria-expanded]="showCustomDateRange"
-                  [attr.aria-controls]="showCustomDateRange ? 'circular-custom-date' : null"
-                  (click)="toggleCustomDateRange()"
+                  [attr.aria-pressed]="selectedDatePreset === preset.value"
+                  (click)="selectDatePreset(preset.value)"
                 >
-                  Custom
+                  {{ preset.label }}
                 </button>
-                <form
-                  *ngIf="showCustomDateRange"
-                  id="circular-custom-date"
-                  class="browse-date-popover multi-select-dropdown"
-                  aria-label="Custom date range"
-                  (ngSubmit)="applyCustomDateRange(); customDateTrigger.focus()"
+                <div
+                  class="browse-custom-date"
+                  (keydown.escape)="closeCustomDateRange(); customDateTrigger.focus()"
                 >
-                  <label>
-                    From
-                    <input type="date" name="fromDate" [(ngModel)]="draftFromDate" [attr.max]="draftToDate || null" required />
-                  </label>
-                  <label>
-                    To
-                    <input type="date" name="toDate" [(ngModel)]="draftToDate" [attr.min]="draftFromDate || null" required />
-                  </label>
-                  <button type="submit" class="browse-date-option" [disabled]="!canApplyCustomDateRange">
-                    Apply dates
+                  <button
+                    #customDateTrigger
+                    type="button"
+                    class="browse-date-option"
+                    [class.has-custom-date]="isCustomDateSelected"
+                    [attr.aria-expanded]="showCustomDateRange"
+                    [attr.aria-controls]="showCustomDateRange ? 'circular-custom-date' : null"
+                    (click)="toggleCustomDateRange()"
+                  >
+                    Custom
                   </button>
-                </form>
+                  <form
+                    *ngIf="showCustomDateRange"
+                    id="circular-custom-date"
+                    class="browse-date-popover multi-select-dropdown"
+                    aria-label="Custom date range"
+                    (ngSubmit)="applyCustomDateRange(); customDateTrigger.focus()"
+                  >
+                    <label>
+                      From
+                      <input type="date" name="fromDate" [(ngModel)]="draftFromDate" [attr.max]="draftToDate || null" required />
+                    </label>
+                    <label>
+                      To
+                      <input type="date" name="toDate" [(ngModel)]="draftToDate" [attr.min]="draftFromDate || null" required />
+                    </label>
+                    <button type="submit" class="browse-date-option" [disabled]="!canApplyCustomDateRange">
+                      Apply dates
+                    </button>
+                  </form>
+                </div>
+                <span *ngIf="isCustomDateSelected" class="browse-date-summary">{{ customDateLabel }}</span>
+                <button *ngIf="hasDateRange" type="button" class="browse-date-clear" (click)="clearDateRange()">
+                  Clear dates
+                </button>
               </div>
-              <span *ngIf="isCustomDateSelected" class="browse-date-summary">{{ customDateLabel }}</span>
-              <button *ngIf="hasDateRange" type="button" class="browse-date-clear" (click)="clearDateRange()">
-                Clear dates
-              </button>
+
+              <div
+                #applicabilityPicker
+                class="multi-select browse-picker browse-applicability"
+                (focusout)="!applicabilityPicker.contains($any($event.relatedTarget)) && (showApplicabilityDropdown = false)"
+                (keydown.escape)="showApplicabilityDropdown = false; applicabilityTrigger.focus()"
+              >
+                <button
+                  #applicabilityTrigger
+                  class="multi-select-trigger"
+                  type="button"
+                  [attr.aria-expanded]="showApplicabilityDropdown"
+                  [attr.aria-controls]="showApplicabilityDropdown ? 'circular-applicability' : null"
+                  (click)="showApplicabilityDropdown = !showApplicabilityDropdown"
+                >
+                  <span>Applicable to NSE: <strong>{{ applicabilityLabel }}</strong></span>
+                  <svg class="multi-select-caret" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
+                  </svg>
+                </button>
+
+                <div
+                  *ngIf="showApplicabilityDropdown"
+                  id="circular-applicability"
+                  class="multi-select-dropdown"
+                  role="group"
+                  aria-label="Applicable to NSE"
+                >
+                  <button
+                    *ngFor="let option of applicabilityOptions"
+                    class="multi-select-option"
+                    type="button"
+                    [attr.aria-pressed]="state.filters.applicable_to_nse === option.value"
+                    (click)="applicabilityTrigger.focus(); onApplicableToNseChange(option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
 
