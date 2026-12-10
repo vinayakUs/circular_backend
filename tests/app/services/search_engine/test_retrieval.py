@@ -130,3 +130,12 @@ def test_circular_id_filter_is_a_terms_filter(recs):
     _, es, _ = make(recs)
     assert es._build_filters({"circular_id": ["ISC77375"]}) == [{"terms": {"circular_id": ["ISC77375"]}}]
     assert es._build_filters({"source": ["nse"]}) == [{"terms": {"source": ["NSE"]}}]
+
+
+def test_reduced_overlap_is_opt_in_and_still_rejects_unrelated_chunks(recs):
+    rt, es, _ = make(recs)
+    es.hybrid_hits = [make_hit(recs[0], "surveillance"), make_hit(recs[1], "unrelated")]
+    query = "enhanced surveillance measure applicability"
+    assert rt.chunk_search(query) == []
+    assert [p["circular_id"] for p in rt.chunk_search(query, min_overlap=0.25)] == ["ISC77375"]
+    assert rt.chunk_search(query) == []

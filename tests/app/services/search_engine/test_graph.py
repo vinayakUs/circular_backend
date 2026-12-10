@@ -7,9 +7,10 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from app.services.search_engine.answer import finalize_citations
+from app.services.search_engine.fallback import after_compose
 from app.services.search_engine.graph import SearchEngine
-from app.services.search_engine.retrieval import record_to_row
-from conftest import FakeChat, tool_call
+from app.services.search_engine.retrieval import Retrieval, record_to_row
+from conftest import FakeChat, FakeES, FakeRepo, make_hit, tool_call
 
 
 def plan_call(**kw):
@@ -39,7 +40,7 @@ class FakeRetrieval:
         self.calls.append(("title", q))
         return self.title_result
 
-    def chunk_search(self, q, issuers=(), dates=None, circular_ids=None, limit=6, per_circular=2):
+    def chunk_search(self, q, issuers=(), dates=None, circular_ids=None, limit=6, per_circular=2, *, min_overlap=None):
         self.calls.append(("chunks", q, circular_ids))
         return self.passages
 
@@ -106,8 +107,10 @@ def test_weak_search_escalates_to_agent_and_verify_drops_unseen_ids(recs):
     assert out["route"] == "agent (escalated)" and out["steps"] == 2
     r = out["response"]
     assert [x["circular_id"] for x in r["results"]] == ["FAOP74180"]          # only tool-returned ids survive
-    assert r["answer"] == "The dividend adjustment is described in [1] and ."   # [MFSS74181] was never returned by a tool
-    assert r["summary"]["sources"][0]["circular_id"] == "FAOP74180"
+    # The verifier drops the entire line containing the unseen citation. The card prevents fallback.
+    assert r["answer"] is None and r["summary"] is None
+    assert "removed answer text without verified support" in r["warnings"]
+    assert sum(call[0] == "title" for call in rt.calls) == 1
     assert any("INVENTED1" in w for w in r["warnings"])
 
 
@@ -183,3 +186,111 @@ def test_cli_render_and_trace_guard(recs, monkeypatch, capsys):
     assert "intent=LOOKUP" in text and "FAOP74180" in text and "CIRCULARS (1 cards)" in text
     monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
     assert main(["--trace", "kyc"]) == 2
+
+
+def test_empty_agent_recovers_esm_from_original_title_and_verifies_citations(recs):
+    title = "Applicability of Enhanced Surveillance Measure (ESM)"
+    recs[0].title = title
+    es = FakeES()
+    es.responses = [[make_hit(recs[0])]]
+    es.hybrid_hits = [make_hit(recs[0], "Annexure I lists ESM inclusions.")]
+    parser = FakeChat([plan_call(intent="QUESTION", issuers=["SEBI"], clean_query="stock thresholds")])
+    agent = FakeChat([tool_call("final_answer", {"answer": "No matching information found."})])
+    summary = FakeChat([AIMessage(content="See Annexure I for inclusions [ISC77375].\nUnknown [BAD123]."),
+                        AIMessage(content="SUPPORTED")])
+    eng, _ = engine(recs, parser, agent, summary, Retrieval(FakeRepo(recs), es, None))
+    out = eng.run("summary of " + title)
+    assert out["route"] == "rag_fallback" and out["steps"] == 1
+    assert es.search_calls[0]["query"] == {"title_query": title, "filter": []}
+    assert len(es.hybrid_calls) == 1 and es.hybrid_calls[0][0] == (title, {})
+    assert "summary of " + title in summary.calls[0][-1].content
+    r = out["response"]
+    assert r["answer"] == "See Annexure I for inclusions [1]."
+    assert r["summary"]["sources"][0]["circular_id"] == "ISC77375"
+    assert len(r["results"]) == len(r["groups"]) == 1
+    assert r["facets"]["source"] == {"NSE": 1} and r["message"] is None
+
+
+def test_fallback_preserves_explicit_filters_and_stops_after_one_empty_retry(recs):
+    es = FakeES()
+    parser = FakeChat([plan_call(intent="QUESTION", issuers=["SEBI"], date_phrase="May 2026")])
+    agent = FakeChat([tool_call("final_answer", {})])
+    eng, _ = engine(recs, parser, agent, rt=Retrieval(FakeRepo(recs), es, None))
+    out = eng.run("NSE dividend adjustment May 2026")
+    assert out["route"] == "rag_fallback"
+    assert len(es.hybrid_calls) == len(es.search_calls) == 1
+    assert es.hybrid_calls[0][0] == ("dividend adjustment", {
+        "source": ["NSE"], "from_date": "2026-05-01", "to_date": "2026-05-31"})
+    assert es.search_calls[0]["query"]["filter"] == es._build_filters(es.hybrid_calls[0][0][1])
+    assert out["response"]["results"] == [] and out["response"]["summary"] is None
+
+
+@pytest.mark.parametrize("replies", [
+    [],  # Generation unavailable.
+    [AIMessage(content="Unsupported claim [ISC77375]."), AIMessage(content="UNSUPPORTED")],
+])
+def test_fallback_keeps_cards_when_answer_fails(recs, replies):
+    parser = FakeChat([plan_call(intent="QUESTION")])
+    agent = FakeChat([tool_call("final_answer", {})])
+    eng, rt = engine(recs, parser, agent, FakeChat(replies))
+    rt.passages = [{**rt.rows[0], "text": "KYC registration."}]
+    r = eng.run("What is KYC?")["response"]
+    assert r["answer"] is None and r["summary"] is None
+    assert [row["circular_id"] for row in r["results"]] == ["ISC77375"]
+    assert r["warnings"]
+
+
+def test_fallback_keeps_title_and_reads_leading_text_when_hybrid_fails(recs, monkeypatch):
+    eng, rt = engine(recs, FakeChat([plan_call(intent="QUESTION")]), FakeChat([tool_call("final_answer", {})]),
+                     FakeChat([AIMessage(content="Registration [ISC77375]."), AIMessage(content="SUPPORTED")]))
+    rt.title_result = ([rt.rows[0]], {"weak": False})
+
+    def unavailable(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr(rt, "chunk_search", unavailable)
+    monkeypatch.setattr(rt, "chunks_for", lambda ids, per: [{**rt.rows[0], "text": "Registration."}])
+    r = eng.run("Explain KYC")["response"]
+    assert r["answer"] == "Registration [1]." and len(r["results"]) == 1
+    assert "fallback passage search failed: TimeoutError" in r["warnings"]
+
+
+@pytest.mark.parametrize("override", [
+    {"response": {"answer": "No changes are required [1].", "results": []}},
+    {"response": {"answer": None, "results": [{"circular_id": "ISC77375"}]}},
+    {"clarification": "Which period?"},
+    {"plan": {"intent": "FILTER"}},
+    {"plan": {"intent": "LOOKUP"}},
+    {"plan": {"intent": "QUESTION", "circular_no": "NSE/ISC/77375"}},
+    {"plan": {"intent": "COMPARE", "phrases": ["exact wording"]}},
+    {"query": "Summarize ISC77375"},
+])
+def test_fallback_skips_usable_or_restricted_responses(override):
+    state = {"query": "KYC", "plan": {"intent": "SEARCH"}, "response": {"answer": None, "results": []}}
+    assert after_compose({**state, **override}) == "end"
+
+
+def test_successful_agent_keeps_verified_answer_without_retry(recs):
+    agent = FakeChat([
+        tool_call("get_circular", {"circular_id": "FAOP74180"}, id="a1"),
+        tool_call("final_answer", {"answer": "The title mentions BANKINDIA [FAOP74180]."}, id="a2"),
+    ])
+    eng, rt = engine(recs, FakeChat([plan_call(intent="QUESTION")]), agent, FakeChat([AIMessage(content="SUPPORTED")]))
+    out = eng.run("Which circular mentions BANKINDIA?")
+    assert out["route"] == "agent"
+    assert out["response"]["answer"] == "The title mentions BANKINDIA [1]."
+    assert out["response"]["summary"]["sources"][0]["circular_id"] == "FAOP74180"
+    assert not any(call[0] in ("title", "chunks") for call in rt.calls)
+
+
+def test_empty_search_escalation_retries_original_query_once(recs):
+    es = FakeES()
+    es.responses = [[], [make_hit(recs[1])]]
+    parser = FakeChat([plan_call(clean_query="incorrect rewrite")])
+    agent = FakeChat([tool_call("final_answer", {"answer": None, "circular_ids": []})])
+    eng, _ = engine(recs, parser, agent, rt=Retrieval(FakeRepo(recs), es, None))
+    out = eng.run("dividend adjustment")
+    assert [args[0] for args, _ in es.hybrid_calls] == ["incorrect rewrite", "dividend adjustment"]
+    assert out["route"] == "rag_fallback" and len(agent.calls) == 1
+    assert out["response"]["results"][0]["circular_id"] == "FAOP74180"
+    assert out["response"]["answer"] is None

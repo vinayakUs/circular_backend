@@ -1,4 +1,4 @@
-"""LangGraph assembly: parse_query -> run_query -> (summarize | phrase_summarize | agent loop) -> compose."""
+"""LangGraph assembly: parse_query -> run_query -> (summarize | phrase_summarize | agent loop) -> compose -> optional recovery."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,7 @@ from langgraph.graph.message import add_messages
 from langfuse.langchain import CallbackHandler
 
 from app.services.search_engine import answer as ans
+from app.services.search_engine import fallback
 from app.services.search_engine.coverage import document_passages
 from app.services.search_engine.grounding import collect_evidence, grounded_lines
 from app.services.search_engine.plan import QueryPlan, extract_phrases, parse_query_text
@@ -293,7 +294,8 @@ class SearchEngine:
     @staticmethod
     def after_agent(state: State) -> str:
         last = state["messages"][-1]
-        if state.get("final") or not getattr(last, "tool_calls", None) or state.get("steps", 0) >= MAX_STEPS:
+        # An empty final_answer({}) is still terminal. Executing it as a retrieval tool returns non-JSON.
+        if state.get("final") is not None or not getattr(last, "tool_calls", None) or state.get("steps", 0) >= MAX_STEPS:
             return "verify"
         return "tools"
 
@@ -335,7 +337,8 @@ class SearchEngine:
                         hits.append({**rows[0], "match": "agent", "score": None})
             answer = answer or None
         if not final:
-            warnings.append("agent hit the step cap without a final answer")
+            if state.get("final") is None:
+                warnings.append("agent hit the step cap without a final answer")
             hits = state.get("hits", [])
         if ("phrase_results" in state or state.get("resolved_circular_id")) and not hits:
             hits = state["hits"]
@@ -366,10 +369,44 @@ class SearchEngine:
                 response["message"] = " ".join(parts)
         return {"response": response}
 
+    def rag_fallback(self, state: State) -> dict:
+        """Retry once outside the agent and keep result cards even if generation fails."""
+        plan = fallback.recovery_plan(state["query"], state["plan"])
+        warnings = list(state.get("warnings", []))
+        hits, passages = fallback.retrieve(self.rt, plan, warnings)
+        answer, sources = None, []
+        evidence = {}
+        collect_evidence(evidence, "search_chunks", {"results": passages})
+        if passages:
+            try:
+                ctx = "\n\n".join(
+                    f"[{p['circular_id']}] {p['source']} {p['full_reference']}, {p['issue_date']}, "
+                    f"{p['title']}\n{p['text']}" for p in passages
+                )
+                msg = self.summary_llm.invoke([
+                    SystemMessage(content=ans.SUMMARY_PROMPT),
+                    HumanMessage(content=f"Query: {state['query']}\n\nPassages:\n{ctx}")])
+                verified, removed = grounded_lines(message_text(msg), evidence, self._check_support)
+                if removed:
+                    warnings.append("removed fallback answer text without verified support")
+                rows = {h["circular_id"]: h for h in hits}
+                text, sources, notes = ans.finalize_citations(verified, set(evidence), lambda cid: [rows[cid]])
+                warnings.extend(notes)
+                answer = text if sources else None
+            except Exception as exc:
+                logger.warning("Fallback answer generation failed", exc_info=True)
+                warnings.append(f"fallback answer failed: {type(exc).__name__}")
+        logger.info("rag_fallback previous_route=%s issuers=%s hits=%d passages=%d answered=%s",
+                    state.get("route"), plan["issuers"], len(hits), len(passages), bool(answer))
+        update = dict(route="rag_fallback", plan=plan, hits=hits, evidence=evidence,
+                      answer=answer, sources=sources, warnings=warnings)
+        return {**update, **self.compose({**state, **update})}
+
     # Graph assembly
     def _build(self) -> Any:
         g = StateGraph(State)
-        for name in ("parse_query", "prefetch_phrases", "run_query", "summarize", "phrase_summarize", "agent", "tools_node", "verify", "compose"):
+        for name in ("parse_query", "prefetch_phrases", "run_query", "summarize", "phrase_summarize",
+                     "agent", "tools_node", "verify", "compose", "rag_fallback"):
             g.add_node("tools" if name == "tools_node" else name, getattr(self, name))
         g.add_edge(START, "parse_query")
         g.add_conditional_edges("parse_query", self.route_by_intent, {"run_query": "run_query", "agent": "agent", "compose": "compose",
@@ -382,5 +419,6 @@ class SearchEngine:
         g.add_conditional_edges("agent", self.after_agent, {"tools": "tools", "verify": "verify"})
         g.add_edge("tools", "agent")
         g.add_edge("verify", "compose")
-        g.add_edge("compose", END)
+        g.add_conditional_edges("compose", fallback.after_compose, {"rag_fallback": "rag_fallback", "end": END})
+        g.add_edge("rag_fallback", END)
         return g.compile()

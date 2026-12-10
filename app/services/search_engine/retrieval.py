@@ -149,7 +149,8 @@ class Retrieval:
     # Passage search
     @traceable(name="db_chunk_search", run_type="retriever")
     def chunk_search(self, query: str, issuers: Any = (), dates: dict | None = None,
-                     circular_ids: list[str] | None = None, limit: int = 6, per_circular: int = 2) -> list[Row]:
+                     circular_ids: list[str] | None = None, limit: int = 6, per_circular: int = 2, *,
+                     min_overlap: float = CHUNK_MIN_OVERLAP) -> list[Row]:
         """Hybrid (BM25 + kNN) passages. Kept only if they share enough words with the query: the
         kNN leg always returns neighbours, so without this guard nothing would ever be 'not found'."""
         toks = content_tokens(query)
@@ -157,7 +158,7 @@ class Retrieval:
             return []
         hits = self.es.search(query, _metadata(issuers, dates, circular_ids), size=limit * 4, strategy="hybrid")
         rows_by_id = self._rows_for_hits(hits)
-        need = max(1, math.ceil(CHUNK_MIN_OVERLAP * len(toks)))
+        need = max(1, math.ceil(min_overlap * len(toks)))
         out, per = [], {}
         for h in hits:
             d, r = h.document, rows_by_id.get(h.document.circular_db_id)
