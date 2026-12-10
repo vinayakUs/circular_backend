@@ -277,6 +277,7 @@ export class AllCircularsComponent implements OnInit {
   onDepartmentSelect(name: string): void {
     this.state.filters.department = name;
     this.showDepartmentDropdown = false;
+    this.onApply();
   }
 
   onDepartmentClear(): void {

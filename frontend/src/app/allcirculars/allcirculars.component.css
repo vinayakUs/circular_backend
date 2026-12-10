@@ -134,6 +134,70 @@
   align-items: start;
 }
 
+.browse-filters {
+  display: grid;
+  gap: 16px;
+}
+
+.browse-filter-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px 16px;
+}
+
+.browse-filter-row > .filter-label {
+  margin: 8px 0 0;
+}
+
+.browse-department {
+  width: 100%;
+  max-width: 320px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.browse-search {
+  display: flex;
+  gap: 8px;
+  max-width: 576px;
+}
+
+.browse-search .search-field {
+  min-width: 0;
+  padding-inline-end: 16px;
+  background: #f7f7f7;
+}
+
+.browse-search-button {
+  padding: 0 14px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  background: #f7f7f7;
+  color: #737373;
+}
+
+.browse-search-status {
+  margin: 5px 0 0;
+  color: #737373;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .browse-filter-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .browse-filter-row > .filter-label {
+    margin-top: 0;
+  }
+}
+
 .filters-sidebar {
   /* background: #ffffff;
   border: 1px solid rgba(0, 0, 0, 0.08);
