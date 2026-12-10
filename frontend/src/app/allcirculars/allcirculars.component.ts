@@ -4,7 +4,7 @@ import { FormControl, FormsModule } from '@angular/forms';
 import { CircularsApiService, Circular, SemanticSearchResponse, SearchResult, SearchResponse, CircularDbLookupItem } from '../services/circulars-api.service';
 import { CircularfilterstateService } from '../services/circularfilterstate.service';
 import { Router, RouterModule } from '@angular/router';
-import { debounceTime, distinctUntilChanged, EMPTY, finalize, switchMap } from 'rxjs';
+import { debounceTime, distinctUntilChanged, EMPTY, finalize, Subscription, switchMap } from 'rxjs';
 import { ReactiveFormsModule } from '@angular/forms';
 import { ExchangeSource, normalizeSource } from '../util/source.util';
 
@@ -20,6 +20,7 @@ export class AllCircularsComponent implements OnInit {
   private apiService = inject(CircularsApiService);
   state = inject(CircularfilterstateService);
   private router = inject(Router);
+  private circularsRequest?: Subscription;
 
   loading = true;
   isApiError = false;
@@ -39,6 +40,7 @@ export class AllCircularsComponent implements OnInit {
   circNoDropdownLoading = false;
   // circularNoSelected: string[] = [];
   signatoryOptions: string[] = [];
+  signatoryQuery = '';
   departmentOptions: string[] = [];
   readonly exchanges = [ExchangeSource.SEBI, ExchangeSource.NSE, ExchangeSource.MASTER];
   readonly sourceLabel = normalizeSource;
@@ -159,9 +161,9 @@ export class AllCircularsComponent implements OnInit {
 
   }
   loadCirculars() {
-    // if (this.loading) return;
+    this.circularsRequest?.unsubscribe();
     this.loading = true;
-    this.apiService.getCircularsv2({
+    this.circularsRequest = this.apiService.getCircularsv2({
       source: this.state.filters.source,
       limit: this.pagination.limit,
       offset: this.pagination.offset,
@@ -204,8 +206,8 @@ export class AllCircularsComponent implements OnInit {
     const target = event.target as HTMLElement | null;
     if (!target) return;
 
-    if (this.showSignatoryDropdown && !target.closest('.multi-select')) {
-      this.showSignatoryDropdown = false;
+    if (this.showSignatoryDropdown && !target.closest('.browse-signatory')) {
+      this.closeSignatoryDropdown();
     }
 
 
@@ -262,6 +264,7 @@ export class AllCircularsComponent implements OnInit {
     if (!this.showSignatoryDropdown) {
       this.showCircNoDropdown = false;
       this.showDepartmentDropdown = false;
+      this.signatoryQuery = '';
     }
     this.showSignatoryDropdown = !this.showSignatoryDropdown;
   }
@@ -470,6 +473,11 @@ export class AllCircularsComponent implements OnInit {
     return this.state.filters.signatory.length > 0;
   }
 
+  get filteredSignatories(): string[] {
+    const query = this.signatoryQuery.trim().toLowerCase();
+    return query ? this.signatoryOptions.filter(name => name.toLowerCase().includes(query)) : this.signatoryOptions;
+  }
+
   get hasDepartment(): boolean {
     return this.state.filters.department !== '';
   }
@@ -511,13 +519,11 @@ export class AllCircularsComponent implements OnInit {
   }
 
   toggleSignatory(name: string, checked: boolean): void {
-    if (checked) {
-      if (!this.state.filters.signatory.includes(name)) {
-        this.state.filters.signatory = [...this.state.filters.signatory, name];
-      }
-    } else {
-      this.state.filters.signatory = this.state.filters.signatory.filter(s => s !== name);
-    }
+    if (checked === this.isSignatorySelected(name)) return;
+    this.state.filters.signatory = checked
+      ? [...this.state.filters.signatory, name]
+      : this.state.filters.signatory.filter(signatory => signatory !== name);
+    this.onApply();
   }
 
   onApplicableToNseChange(value: boolean | null): void {

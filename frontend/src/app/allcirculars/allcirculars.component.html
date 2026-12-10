@@ -137,44 +137,114 @@
                 </button>
               </div>
 
-              <div
-                #applicabilityPicker
-                class="multi-select browse-picker browse-applicability"
-                (focusout)="!applicabilityPicker.contains($any($event.relatedTarget)) && (showApplicabilityDropdown = false)"
-                (keydown.escape)="showApplicabilityDropdown = false; applicabilityTrigger.focus()"
-              >
-                <button
-                  #applicabilityTrigger
-                  class="multi-select-trigger"
-                  type="button"
-                  [attr.aria-expanded]="showApplicabilityDropdown"
-                  [attr.aria-controls]="showApplicabilityDropdown ? 'circular-applicability' : null"
-                  (click)="showApplicabilityDropdown = !showApplicabilityDropdown"
-                >
-                  <span>Applicable to NSE: <strong>{{ applicabilityLabel }}</strong></span>
-                  <svg class="multi-select-caret" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
-                  </svg>
-                </button>
-
+              <div class="browse-secondary-pickers">
                 <div
-                  *ngIf="showApplicabilityDropdown"
-                  id="circular-applicability"
-                  class="multi-select-dropdown"
-                  role="group"
-                  aria-label="Applicable to NSE"
+                  #signatoryPicker
+                  class="multi-select browse-picker browse-signatory"
+                  (focusout)="!signatoryPicker.contains($any($event.relatedTarget)) && closeSignatoryDropdown()"
+                  (keydown.escape)="closeSignatoryDropdown(); signatoryTrigger.focus()"
                 >
                   <button
-                    *ngFor="let option of applicabilityOptions"
-                    class="multi-select-option"
+                    #signatoryTrigger
+                    class="multi-select-trigger"
                     type="button"
-                    [attr.aria-pressed]="state.filters.applicable_to_nse === option.value"
-                    (click)="applicabilityTrigger.focus(); onApplicableToNseChange(option.value)"
+                    [attr.aria-expanded]="showSignatoryDropdown"
+                    [attr.aria-controls]="showSignatoryDropdown ? 'circular-signatories' : null"
+                    (click)="toggleSignatoryDropdown()"
                   >
-                    {{ option.label }}
+                    <span>Signatory</span>
+                    <svg class="multi-select-caret" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
+                    </svg>
                   </button>
+
+                  <div
+                    *ngIf="showSignatoryDropdown"
+                    id="circular-signatories"
+                    class="multi-select-dropdown"
+                    role="group"
+                    aria-label="Choose signatories"
+                  >
+                    <input
+                      class="browse-signatory-search"
+                      type="search"
+                      placeholder="Search signatories"
+                      aria-label="Search signatories"
+                      [(ngModel)]="signatoryQuery"
+                    />
+                    <div class="browse-signatory-options">
+                      <label
+                        *ngFor="let name of filteredSignatories"
+                        class="multi-select-option"
+                        [class.checked]="isSignatorySelected(name)"
+                      >
+                        <input
+                          #signatoryCheckbox
+                          type="checkbox"
+                          [checked]="isSignatorySelected(name)"
+                          (change)="toggleSignatory(name, signatoryCheckbox.checked)"
+                        />
+                        <span>{{ name }}</span>
+                      </label>
+                      <p class="multi-select-empty" *ngIf="filteredSignatories.length === 0">
+                        {{ signatoryQuery.trim() ? 'No matching signatories' : 'No signatories available' }}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  #applicabilityPicker
+                  class="multi-select browse-picker browse-applicability"
+                  (focusout)="!applicabilityPicker.contains($any($event.relatedTarget)) && (showApplicabilityDropdown = false)"
+                  (keydown.escape)="showApplicabilityDropdown = false; applicabilityTrigger.focus()"
+                >
+                  <button
+                    #applicabilityTrigger
+                    class="multi-select-trigger"
+                    type="button"
+                    [attr.aria-expanded]="showApplicabilityDropdown"
+                    [attr.aria-controls]="showApplicabilityDropdown ? 'circular-applicability' : null"
+                    (click)="showApplicabilityDropdown = !showApplicabilityDropdown"
+                  >
+                    <span>Applicable to NSE: <strong>{{ applicabilityLabel }}</strong></span>
+                    <svg class="multi-select-caret" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
+                    </svg>
+                  </button>
+
+                  <div
+                    *ngIf="showApplicabilityDropdown"
+                    id="circular-applicability"
+                    class="multi-select-dropdown"
+                    role="group"
+                    aria-label="Applicable to NSE"
+                  >
+                    <button
+                      *ngFor="let option of applicabilityOptions"
+                      class="multi-select-option"
+                      type="button"
+                      [attr.aria-pressed]="state.filters.applicable_to_nse === option.value"
+                      (click)="applicabilityTrigger.focus(); onApplicableToNseChange(option.value)"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
                 </div>
               </div>
+            </div>
+
+            <div *ngIf="hasSignatories" class="browse-signatory-pills" role="group" aria-label="Selected signatories">
+              <button
+                *ngFor="let name of state.filters.signatory"
+                type="button"
+                class="browse-signatory-pill"
+                [attr.aria-label]="'Remove signatory ' + name"
+                (click)="signatoryTrigger.focus(); toggleSignatory(name, false)"
+              >
+                <span>{{ name }}</span>
+                <span aria-hidden="true">×</span>
+              </button>
             </div>
           </section>
 
