@@ -234,10 +234,12 @@
   gap: 8px 16px;
 }
 
-.browse-secondary-pickers {
+.browse-signatory-row {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 6px 8px;
 }
 
 .browse-signatory .multi-select-trigger,
@@ -283,8 +285,9 @@
 
 .browse-signatory-pills {
   display: flex;
+  flex: 1 1 150px;
   flex-wrap: wrap;
-  grid-column: 1 / -1;
+  min-width: 0;
   gap: 6px;
 }
 
