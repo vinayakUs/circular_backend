@@ -154,12 +154,6 @@
   color: #18181b;
 }
 
-.browse-sources button[aria-pressed="true"] {
-  background: #fff;
-  color: #18181b;
-  box-shadow: 0 0 0 1px #e4e4e7;
-}
-
 .browse-picker .multi-select-trigger {
   min-height: 34px;
   background: #fff;
@@ -175,8 +169,7 @@
   text-align: left;
 }
 
-.browse-picker .multi-select-option:hover,
-.browse-picker .multi-select-option[aria-pressed="true"] {
+.browse-picker .multi-select-option:hover {
   background: #f4f4f5;
 }
 
@@ -188,7 +181,7 @@
 }
 
 .browse-picker .multi-select-option[aria-pressed="true"]::after {
-  border: solid #52525b;
+  border: solid currentColor;
   border-width: 0 0 1.5px 1.5px;
   transform: rotate(-45deg);
 }
@@ -347,12 +340,19 @@
   background: #f4f4f5;
 }
 
-.browse-date-option[aria-pressed="true"],
-.browse-date-option[aria-expanded="true"],
-.browse-date-option.has-custom-date {
+.browse-date-option[aria-expanded="true"] {
   border-color: #a1a1aa;
   background: #f4f4f5;
   color: #18181b;
+}
+
+.browse-sources button[aria-pressed="true"],
+.browse-picker .multi-select-option[aria-pressed="true"],
+.browse-dates .browse-date-option[aria-pressed="true"],
+.browse-dates .browse-date-option.has-custom-date {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-fg);
 }
 
 .browse-dates .browse-date-popover {
