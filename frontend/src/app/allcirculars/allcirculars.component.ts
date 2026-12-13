@@ -1,11 +1,11 @@
-import { Component, inject, OnInit, HostListener } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormControl, FormsModule } from '@angular/forms';
-import { CircularsApiService, Circular, SemanticSearchResponse, SearchResult, SearchResponse, CircularDbLookupItem } from '../services/circulars-api.service';
+import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { CircularsApiService, CircularListItem, SearchScope } from '../services/circulars-api.service';
 import { CircularfilterstateService } from '../services/circularfilterstate.service';
 import { Router, RouterModule } from '@angular/router';
-import { debounceTime, distinctUntilChanged, EMPTY, finalize, Subscription, switchMap } from 'rxjs';
-import { ReactiveFormsModule } from '@angular/forms';
+import { debounceTime, finalize, Subscription } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ExchangeSource, normalizeSource } from '../util/source.util';
 
 @Component({
@@ -23,9 +23,8 @@ export class AllCircularsComponent implements OnInit {
   private circularsRequest?: Subscription;
 
   loading = true;
-  isApiError = false;
+  errorMessage = '';
   showSignatoryDropdown = false;
-  showCircNoDropdown = false;
   showDepartmentDropdown = false;
   showApplicabilityDropdown = false;
   showMoreFilters = false;
@@ -37,8 +36,6 @@ export class AllCircularsComponent implements OnInit {
   calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   readonly calendarWeekdays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   readonly calendarMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  circNoDropdownLoading = false;
-  // circularNoSelected: string[] = [];
   signatoryOptions: string[] = [];
   signatoryQuery = '';
   departmentOptions: string[] = [];
@@ -54,12 +51,19 @@ export class AllCircularsComponent implements OnInit {
     return this.applicabilityOptions.find(option => option.value === this.state.filters.applicable_to_nse)?.label ?? 'Any';
   }
 
-  isSearching = false;
-  circulars: Circular[] = [];
-  circularNoOptions: CircularDbLookupItem[] = [];
+  private readonly destroyRef = inject(DestroyRef);
+  readonly searchControl = new FormControl('', { nonNullable: true });
+  readonly scopes: { value: SearchScope; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'title', label: 'Title' },
+    { value: 'content', label: 'Content' },
+    { value: 'reference', label: 'Circular no.' }
+  ];
+  scope: SearchScope = 'all';
+  exactPhrase = false;
+  search = '';
+  circulars: CircularListItem[] = [];
   total = 0;
-
-  circNoSearchControl = new FormControl('');
 
   readonly recentDatePresets = [
     { value: '1d', label: '1D' },
@@ -104,7 +108,6 @@ export class AllCircularsComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    console.log('Initial filters:', this.state.filters);
     if (this.state.filters.source === ExchangeSource.ALL) {
       this.state.filters.source = ExchangeSource.SEBI;
       this.state.filters.department = '';
@@ -119,51 +122,30 @@ export class AllCircularsComponent implements OnInit {
     this.loadDepartmentOptions(this.state.filters.source);
     this.loadCirculars();
 
-    this.circNoSearchControl.valueChanges.pipe(
-      debounceTime(500),
-      distinctUntilChanged(),
-      switchMap(value => {
-        const searchText = (value ?? '').toString().trim();
-
-        if (!searchText) {
-          this.circularNoOptions = [];
-          this.circNoDropdownLoading = false;
-          return EMPTY;
-        }
-
-        this.circNoDropdownLoading = true;
-        return this.apiService.getlookupCirculars({
-          q: searchText,
-          field: 'full_reference',
-          // circular_nos is deliberately omitted — the picker must not narrow itself.
-          source: this.state.filters.source,
-          from_date: this.state.filters.from_date || undefined,
-          to_date: this.state.filters.to_date || undefined,
-          applicable_to_nse: this.state.filters.applicable_to_nse,
-          department: this.state.filters.department || undefined
-        })
-          .pipe(
-            finalize(() => {
-              this.circNoDropdownLoading = false;
-            })
-          );
-      })
-    ).subscribe({
-      next: (data) => {
-        this.circularNoOptions = data.matches;
-        console.log('Search results:', this.circularNoOptions);
-      },
-      error: (error) => {
-        console.error('Error during search:', error);
-      }
-    });
-
-
+    this.searchControl.valueChanges.pipe(
+      debounceTime(350),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.applySearch());
   }
+
+  applySearch(): void {
+    if (this.searchControl.value.trim() !== this.search) this.onApply();
+  }
+
+  setScope(scope: SearchScope): void {
+    if (this.scope === scope) return;
+    this.scope = scope;
+    if (this.searchControl.value.trim() || this.search) this.onApply();
+  }
+
   loadCirculars() {
     this.circularsRequest?.unsubscribe();
     this.loading = true;
+    this.errorMessage = '';
     this.circularsRequest = this.apiService.getCircularsv2({
+      search: this.search,
+      search_scope: this.scope,
+      match_mode: this.exactPhrase && this.scope !== 'reference' ? 'phrase' : 'keyword',
       source: this.state.filters.source,
       limit: this.pagination.limit,
       offset: this.pagination.offset,
@@ -174,7 +156,7 @@ export class AllCircularsComponent implements OnInit {
       circular_nos: this.state.filters.circular_nos ? this.state.filters.circular_nos : undefined,
       department: this.state.filters.department || undefined,
       status: 'FETCHED'
-    }).subscribe({
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (data) => {
         this.circulars = data.data.circulars.map(c => ({
           ...c,
@@ -182,25 +164,18 @@ export class AllCircularsComponent implements OnInit {
         }));
         this.total = data.pagination.total;
         this.loading = false;
-        this.isApiError = false;
       },
-      error: () => {
+      error: (err) => {
         this.circulars = [];
         this.total = 0;
         this.loading = false;
-        this.isApiError = true;
+        this.errorMessage = err.status === 400 && err.error?.error
+          ? err.error.error
+          : this.search ? 'Search is temporarily unavailable.' : 'Could not load circulars.';
       }
     });
   }
 
-  // @HostListener('document:click', ['$event'])
-  // onDocumentClick(event: MouseEvent): void {
-  //   if (!this.showSignatoryDropdown) return;
-  //   const target = event.target as HTMLElement | null;
-  //   if (target && !target.closest('.multi-select')) {
-  //     this.showSignatoryDropdown = false;
-  //   }
-  // }
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
@@ -210,10 +185,6 @@ export class AllCircularsComponent implements OnInit {
       this.closeSignatoryDropdown();
     }
 
-
-    if (this.showCircNoDropdown && !target.closest('.multi-select')) {
-      this.showCircNoDropdown = false;
-    }
 
     if (this.showDepartmentDropdown && !target.closest('.multi-select')) {
       this.showDepartmentDropdown = false;
@@ -262,25 +233,15 @@ export class AllCircularsComponent implements OnInit {
 
   toggleSignatoryDropdown(): void {
     if (!this.showSignatoryDropdown) {
-      this.showCircNoDropdown = false;
       this.showDepartmentDropdown = false;
       this.signatoryQuery = '';
     }
     this.showSignatoryDropdown = !this.showSignatoryDropdown;
   }
 
-  openCircNoDropdown(): void {
-    if (!this.showCircNoDropdown) {
-      this.showSignatoryDropdown = false;
-      this.showDepartmentDropdown = false;
-    }
-    this.showCircNoDropdown = true;
-  }
-
   toggleDepartmentDropdown(): void {
     if (!this.showDepartmentDropdown) {
       this.showSignatoryDropdown = false;
-      this.showCircNoDropdown = false;
     }
     this.showDepartmentDropdown = !this.showDepartmentDropdown;
   }
@@ -465,10 +426,6 @@ export class AllCircularsComponent implements OnInit {
     this.onApply();
   }
 
-  get hasCircularNos(): boolean {
-    return this.state.filters.circular_nos.length > 0;
-  }
-
   get hasSignatories(): boolean {
     return this.state.filters.signatory.length > 0;
   }
@@ -482,20 +439,8 @@ export class AllCircularsComponent implements OnInit {
     return this.state.filters.department !== '';
   }
 
-  get hasAdvancedFilters(): boolean {
-    return this.hasCircularNos || this.hasSignatories || this.hasDepartment;
-  }
-
   clearDateRange(): void {
     this.applyDateRange('', '');
-  }
-
-  clearCircularNos(): void {
-    this.state.filters.circular_nos = [];
-    this.circularNoOptions = [];
-    this.circNoSearchControl.reset();
-    this.showCircNoDropdown = false;
-    this.onApply();
   }
 
   clearSignatories(): void {
@@ -544,7 +489,8 @@ export class AllCircularsComponent implements OnInit {
   }
 
   onApply(): void {
-    console.log('Applied filters:', this.state.filters);
+    this.search = this.searchControl.value.trim();
+    if (this.search) this.closeSignatoryDropdown();
     this.pagination.offset = 0;
     this.pageInput = '';
     this.loadCirculars();
@@ -592,24 +538,13 @@ export class AllCircularsComponent implements OnInit {
     this.state.filters.applicable_to_nse = null;
     this.state.filters.department = '';
     this.pagination.offset = 0;
-    this.state.filters.circular_nos = [];   // <-- add this
-    this.circNoSearchControl.reset()
+    this.state.filters.circular_nos = [];
+    this.searchControl.reset();
+    this.search = '';
+    this.scope = 'all';
+    this.exactPhrase = false;
     this.loadDepartmentOptions(ExchangeSource.SEBI);
     this.loadCirculars();
-  }
-
-  isCircularNoSelected(id: string): boolean {
-    return this.state.filters.circular_nos.includes(id);
-  }
-
-  toggleCircularNo(id: string, checked: boolean): void {
-    if (checked) {
-      if (!this.state.filters.circular_nos.includes(id)) {
-        this.state.filters.circular_nos = [...this.state.filters.circular_nos, id];
-      }
-    } else {
-      this.state.filters.circular_nos = this.state.filters.circular_nos.filter(v => v !== id);
-    }
   }
 
   getCleanSorurce(source: string) {

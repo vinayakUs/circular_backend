@@ -584,6 +584,99 @@ class ElasticsearchClient:
 
         return hits
 
+    def search_circulars_page(
+        self, query: str, *, scope: str, mode: str, metadata: dict[str, Any],
+        limit: int, offset: int,
+    ) -> tuple[list[dict], int]:
+        """Rank one hit per circular and count distinct UUIDs on the same snapshot."""
+        clauses = []
+        highlights = {}
+        for name, field, boost in (
+            ("title", "title", 3), ("content", "chunk_text", 1), ("reference", "full_reference", 5),
+        ):
+            if scope not in ("all", name):
+                continue
+            options = {"query": query, "_name": name, "boost": boost}
+            if mode == "phrase":
+                clauses.append({"match_phrase": {field: options}})
+            else:
+                clauses.append({"match": {field: {**options, "operator": "and"}}})
+            if name != "content":
+                highlights[field] = {"number_of_fragments": 0}
+
+        filters = self._build_filters(metadata)
+        filters.append({"exists": {"field": "circular_db_id"}})
+        search_query = {"bool": {"filter": filters, "should": clauses, "minimum_should_match": 1}}
+        markers = {"encoder": "html", "pre_tags": ["<mark>"], "post_tags": ["</mark>"]}
+        collapse = {"field": "circular_db_id"}
+        if scope in ("all", "content"):
+            collapse["inner_hits"] = {
+                "name": "passages", "size": 3,
+                "_source": ["chunk_id", "chunk_index", "asset_id"],
+                "highlight": {**markers, "fields": {
+                    "chunk_text": {"fragment_size": 200, "number_of_fragments": 1},
+                }},
+            }
+
+        page = {
+            "from_": offset, "size": limit, "collapse": collapse,
+            "sort": [{"_score": "desc"}, {"issue_date": "desc"}, {"circular_db_id": "asc"}],
+            "source": [
+                "circular_db_id", "circular_id", "source", "department", "issue_date",
+                "full_reference", "title", "applicable_to_nse",
+            ],
+        }
+        if highlights:
+            page["highlight"] = {**markers, "fields": highlights}
+
+        # hits.total counts chunks even with collapse. Only the first batch needs hits.
+        groups = {"size": 1000, "sources": [{"id": {"terms": {"field": "circular_db_id"}}}]}
+        pit = self.client.open_point_in_time(index=self.index_name, keep_alive="1m")["id"]
+        total = 0
+        try:
+            while True:
+                result = self.client.search(
+                    pit={"id": pit, "keep_alive": "1m"}, query=search_query,
+                    aggs={"ids": {"composite": groups}},
+                    track_total_hits=False, allow_partial_search_results=False, **page,
+                )
+                pit = result.get("pit_id", pit)
+                if result.get("timed_out"):
+                    raise TimeoutError("Circular search timed out")
+                if total == 0:
+                    items = [self._circular_item(hit) for hit in result["hits"]["hits"]]
+                batch = result["aggregations"]["ids"]
+                total += len(batch["buckets"])
+                if len(batch["buckets"]) < groups["size"] or not batch.get("after_key"):
+                    return items, total
+                groups["after"] = batch["after_key"]
+                page = {"size": 0}
+        finally:
+            self.client.close_point_in_time(id=pit)
+
+    @staticmethod
+    def _circular_item(hit: dict) -> dict:
+        item = hit["_source"].copy()
+        item["id"] = item.pop("circular_db_id")
+        highlights = hit.get("highlight", {})
+        fields = set(hit["matched_queries"])
+        passages = hit.get("inner_hits", {}).get("passages", {})
+        snippets = {}
+        for chunk in passages.get("hits", {}).get("hits", []):
+            if "content" not in chunk["matched_queries"]:
+                continue
+            fields.add("content")
+            for text in chunk.get("highlight", {}).get("chunk_text", []):
+                snippets.setdefault(text, {**chunk["_source"], "text": text})
+        item["match"] = {
+            "score": hit["_score"],
+            "matched_fields": [name for name in ("title", "content", "reference") if name in fields],
+            "title_highlight": highlights.get("title", [None])[0] if "title" in fields else None,
+            "reference_highlight": highlights.get("full_reference", [None])[0] if "reference" in fields else None,
+            "snippets": list(snippets.values()),
+        }
+        return item
+
     def search_bm25_v2(
         self,
         query: str,

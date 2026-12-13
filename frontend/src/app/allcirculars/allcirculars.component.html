@@ -8,6 +8,37 @@
       <section class="circulars-section">
         <div class="content-grid">
           <section class="browse-filters" aria-label="Circular filters">
+            <div class="browse-search">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.4" />
+                <path d="m10 10 3 3" fill="none" stroke="currentColor" stroke-width="1.4" />
+              </svg>
+              <input
+                class="search-field"
+                type="search"
+                aria-label="Search circulars"
+                placeholder="Search circulars"
+                [formControl]="searchControl"
+                (keydown.enter)="applySearch()"
+                (search)="applySearch()"
+              />
+            </div>
+
+            <div class="search-options">
+              <span>Search in</span>
+              <div class="browse-sources" role="group" aria-label="Search in">
+                <button *ngFor="let option of scopes" type="button"
+                        [attr.aria-pressed]="scope === option.value" (click)="setScope(option.value)">
+                  {{ option.label }}
+                </button>
+              </div>
+              <label *ngIf="scope !== 'reference'">
+                <input type="checkbox" [(ngModel)]="exactPhrase"
+                       (change)="(search || searchControl.value.trim()) && onApply()" />
+                Exact phrase
+              </label>
+            </div>
+
             <div class="browse-sources" role="group" aria-label="Source">
               <button
                 *ngFor="let source of exchanges"
@@ -68,20 +99,6 @@
                   No departments available
                 </p>
               </div>
-            </div>
-
-            <div class="browse-search">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.4" />
-                <path d="m10 10 3 3" fill="none" stroke="currentColor" stroke-width="1.4" />
-              </svg>
-              <input
-                class="search-field"
-                type="search"
-                aria-label="Search circulars (unavailable)"
-                placeholder="Search unavailable"
-                disabled
-              />
             </div>
 
             <div class="browse-secondary-filters">
@@ -177,7 +194,7 @@
               </div>
             </div>
 
-            <div class="browse-signatory-row">
+            <div class="browse-signatory-row" *ngIf="!search">
               <div
                 #signatoryPicker
                 class="multi-select browse-picker browse-signatory"
@@ -249,14 +266,18 @@
           </section>
 
           <div class="results-panel">
-            <div
-              class="results-empty"
-              *ngIf="!loading && circulars.length === 0"
-            >
-              <p class="results-empty-title">No circulars to show yet</p>
-              <p class="results-empty-hint">
-                Try a different source, department, or date range.
-              </p>
+            <div *ngIf="errorMessage" class="results-empty" role="alert">
+              {{ errorMessage }}
+              <button type="button" class="browse-date-option" (click)="onApply()">
+                {{ pagination.offset ? 'First page' : 'Retry' }}
+              </button>
+            </div>
+            <p *ngIf="!errorMessage && (loading || search)" class="search-count" role="status">
+              {{ loading ? 'Loading…' : total + (total === 1 ? ' circular' : ' circulars') + ' found' }}
+            </p>
+            <div class="results-empty" *ngIf="!loading && !errorMessage && !circulars.length">
+              <p class="results-empty-title">{{ search ? 'No matching circulars' : 'No circulars to show yet' }}</p>
+              <p class="results-empty-hint">Try a different search or change your filters.</p>
             </div>
 
             <div
@@ -265,10 +286,8 @@
               [class.is-loading]="loading"
             >
               <ng-container *ngFor="let circ of circulars; let i = index">
-                <a
+                <article
                   class="circular-item"
-                  [routerLink]="['/circular', circ.id]"
-                  target="_blank"
                   [class]="{
                     'inactive-card': circ.source === 'SEBI_MASTER' && circ.is_active === false
                   }"
@@ -281,10 +300,14 @@
                   </div>
                   <div class="circular-content">
                     <div class="circular-header">
-                      <span class="circular-id">{{ circ.full_reference }}</span>
+                      <span class="circular-id">
+                        @if (circ.match?.reference_highlight; as reference) {
+                          <span [innerHTML]="reference"></span>
+                        } @else { {{ circ.full_reference }} }
+                      </span>
                       <div class="circular-meta">
                         <div
-                          *ngIf="circ.source == 'SEBI_MASTER'"
+                          *ngIf="circ.source === 'SEBI_MASTER' && circ.is_active != null"
                           [class]="circ.is_active ? 'active' : 'inactive'"
                         >
                           {{ circ.is_active ? "Active" : "Inactive" }}
@@ -294,7 +317,25 @@
                         }}</span>
                       </div>
                     </div>
-                    <span class="circular-title">{{ circ.title }}</span>
+                    <a class="circular-title" [routerLink]="['/circular', circ.id]" target="_blank">
+                      @if (circ.match?.title_highlight; as title) {
+                        <span [innerHTML]="title"></span>
+                      } @else { {{ circ.title }} }
+                    </a>
+                    @if (circ.match; as match) {
+                      <span class="match-label">Matched in {{ match.matched_fields.join(' + ') }}</span>
+                      @if (match.snippets.length) {
+                        <p class="passage" [innerHTML]="match.snippets[0].text"></p>
+                      }
+                      @if (match.snippets.length > 1) {
+                        <details>
+                          <summary>More matching passages ({{ match.snippets.length - 1 }})</summary>
+                          @for (snippet of match.snippets.slice(1); track snippet.text) {
+                            <p class="passage" [innerHTML]="snippet.text"></p>
+                          }
+                        </details>
+                      }
+                    }
 
                     <div class="circular-tags">
                       <span
@@ -317,7 +358,7 @@
                       >
                     </div>
                   </div>
-                </a>
+                </article>
               </ng-container>
 
               <nav class="paginator" aria-label="Pagination">

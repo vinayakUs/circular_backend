@@ -32,9 +32,22 @@ export interface Circular {
   is_active: boolean
 }
 
-export interface PaginatedCircularsResponse {
+export type SearchScope = 'all' | 'title' | 'content' | 'reference';
+
+export type CircularListItem = Omit<Circular, 'url' | 'status' | 'signatories' | 'is_active'> & {
+  signatories?: Signatory[];
+  is_active?: boolean;
+  match?: {
+    matched_fields: string[];
+    title_highlight: string | null;
+    reference_highlight: string | null;
+    snippets: { text: string }[];
+  };
+};
+
+export interface PaginatedCircularsResponse<T = Circular> {
   data: {
-    circulars: Circular[];
+    circulars: T[];
   };
   pagination: {
     limit: number;
@@ -186,25 +199,30 @@ export class CircularsApiService {
     from_date?: string;
     to_date?: string;
     search?: string;
+    search_scope?: SearchScope;
+    match_mode?: 'keyword' | 'phrase';
     applicable_to_nse?: boolean | null;
     signatory?: string[];
     circular_nos?: string[];
     department?: string;
     status?: string;
-  }): Observable<PaginatedCircularsResponse> {
+  }): Observable<PaginatedCircularsResponse<CircularListItem>> {
     const queryParams = new URLSearchParams();
     appendSources(queryParams, params.source);
     if (params.limit) queryParams.set('limit', params.limit.toString());
     if (params.offset !== undefined) queryParams.set('offset', params.offset.toString());
     if (params.from_date) queryParams.set('from_date', params.from_date);
     if (params.to_date) queryParams.set('to_date', params.to_date);
-    if (params.search) queryParams.set('search', params.search);
-    if (params.status) queryParams.set('status', params.status);
+    if (params.search) {
+      queryParams.set('search', params.search);
+      queryParams.set('search_scope', params.search_scope ?? 'all');
+      queryParams.set('match_mode', params.match_mode ?? 'keyword');
+    } else {
+      if (params.status) queryParams.set('status', params.status);
+      params.signatory?.forEach(name => queryParams.append('signatory', name));
+    }
     if (params.applicable_to_nse !== null && params.applicable_to_nse !== undefined) {
       queryParams.set('applicable_to_nse', params.applicable_to_nse.toString());
-    }
-    if (params.signatory) {
-      params.signatory.forEach(signatory => queryParams.append('signatory', signatory));
     }
     if (params.circular_nos) {
       params.circular_nos.forEach(n => queryParams.append('circular_no', n));
@@ -214,7 +232,7 @@ export class CircularsApiService {
     }
 
     const url = `${this.baseUrl}/api/circulars?${queryParams.toString()}`;
-    return this.http.get<PaginatedCircularsResponse>(url);
+    return this.http.get<PaginatedCircularsResponse<CircularListItem>>(url);
   }
   semanticSearch(params: {
     query: string;

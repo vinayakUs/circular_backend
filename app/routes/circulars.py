@@ -8,7 +8,8 @@ from io import BytesIO
 from typing import Any
 from uuid import UUID
 
-from elastic_transport import ConnectionTimeout
+from elastic_transport import ApiError, ConnectionTimeout, TransportError
+from elasticsearch import BadRequestError
 from flask import jsonify, request, send_file
 from app.services.circular_graph_service import CircularGraphService
 from app.dto.circular_dto import CircularListResponseDTO, CircularSummaryDTO, SignatoryDTO
@@ -466,13 +467,55 @@ def register_routes(app, *, rag_generator) -> None:
             else:
                 return {"error": "applicable_to_nse must be 'true' or 'false'."}, 400
 
+        active_only = request.args.get("active_only", "false").strip().lower() == "true"
+
+        def pagination(total):
+            return {
+                "limit": limit,
+                "offset": offset,
+                "total": total,
+                "hasNext": offset + limit < total,
+                "hasPrev": offset > 0,
+            }
+
+        search = request.args.get("search", "").strip()
+        if search:
+            scope = request.args.get("search_scope", "all").strip().lower()
+            mode = request.args.get("match_mode", "keyword").strip().lower()
+            if scope not in {"all", "title", "content", "reference"}:
+                return {"error": "search_scope must be all, title, content or reference."}, 400
+            if mode not in {"keyword", "phrase"}:
+                return {"error": "match_mode must be keyword or phrase."}, 400
+            if raw_signatory or raw_status or active_only:
+                return {"error": "Signatory, status and active_only are available only when browsing."}, 400
+
+            metadata = {
+                "source": raw_sources or None,
+                "from_date": raw_from_date,
+                "to_date": raw_to_date,
+                "department": raw_department,
+                "applicable_to_nse": applicable_to_nse,
+                "circular_db_id": circular_nos or None,
+            }
+            try:
+                items, total = get_es_client().search_circulars_page(
+                    search, scope=scope, mode=mode, limit=limit, offset=offset,
+                    metadata={k: v for k, v in metadata.items() if v is not None},
+                )
+            except BadRequestError:
+                return {"error": "Cannot load this search page. Narrow your search or return to page one."}, 400
+            except (ApiError, TransportError, TimeoutError):
+                logger.exception("Circular search failed")
+                return {"error": "Search is temporarily unavailable."}, 503
+
+            return {
+                "data": {"circulars": items},
+                "pagination": pagination(total),
+                "search": {"query": search, "scope": scope, "match_mode": mode},
+            }
+
         db_client = get_postgres_client()
         repository = CircularRepository(db_pool=db_client.get_pool())
-
-        # Include superseded records by default so callers can build a version history.
-        active_only = (
-            request.args.get("active_only", "false").strip().lower() == "true"
-        )
 
         records, total = repository.list_paginated(
             limit=limit,
@@ -511,13 +554,7 @@ def register_routes(app, *, rag_generator) -> None:
 
         response = CircularListResponseDTO(
             data={"circulars": items},
-            pagination={
-                "limit": limit,
-                "offset": offset,
-                "total": total,
-                "hasNext": offset + limit < total,
-                "hasPrev": offset > 0,
-            },
+            pagination=pagination(total),
         )
         return response.model_dump()
 
