@@ -8,7 +8,7 @@
       <section class="circulars-section">
         <div class="content-grid">
           <section class="browse-filters" aria-label="Circular filters">
-            <div class="browse-search">
+            <form class="browse-search" role="search" (ngSubmit)="applySearch()">
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.4" />
                 <path d="m10 10 3 3" fill="none" stroke="currentColor" stroke-width="1.4" />
@@ -19,22 +19,26 @@
                 aria-label="Search circulars"
                 placeholder="Search circulars"
                 [formControl]="searchControl"
-                (keydown.enter)="applySearch()"
-                (search)="applySearch()"
+                [attr.aria-invalid]="searchTooShort || null"
+                [attr.aria-describedby]="searchTooShort ? 'circular-search-error' : null"
+                (input)="searchTooShort = false"
               />
-            </div>
+              <button class="browse-search-button" type="submit">Search</button>
+              <p *ngIf="searchTooShort" class="browse-search-error" id="circular-search-error" role="alert">
+                Enter at least 3 characters to search.
+              </p>
+            </form>
 
             <div class="search-options">
               <span>Search in</span>
               <div class="browse-sources" role="group" aria-label="Search in">
                 <button *ngFor="let option of scopes" type="button"
-                        [attr.aria-pressed]="scope === option.value" (click)="setScope(option.value)">
+                        [attr.aria-pressed]="scope === option.value" (click)="scope = option.value">
                   {{ option.label }}
                 </button>
               </div>
               <label *ngIf="scope !== 'reference'">
-                <input type="checkbox" [(ngModel)]="exactPhrase"
-                       (change)="(search || searchControl.value.trim()) && onApply()" />
+                <input type="checkbox" [(ngModel)]="exactPhrase" />
                 Exact phrase
               </label>
             </div>

@@ -4,7 +4,7 @@ import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CircularsApiService, CircularListItem, SearchScope } from '../services/circulars-api.service';
 import { CircularfilterstateService } from '../services/circularfilterstate.service';
 import { Router, RouterModule } from '@angular/router';
-import { debounceTime, finalize, Subscription } from 'rxjs';
+import { finalize, Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ExchangeSource, normalizeSource } from '../util/source.util';
 
@@ -62,6 +62,11 @@ export class AllCircularsComponent implements OnInit {
   ];
   scope: SearchScope = 'all';
   exactPhrase = false;
+  searchTooShort = false;
+  private submittedSearchOptions: { scope: SearchScope; matchMode: 'keyword' | 'phrase' } = {
+    scope: 'all',
+    matchMode: 'keyword'
+  };
   search = '';
   circulars: CircularListItem[] = [];
   total = 0;
@@ -123,21 +128,23 @@ export class AllCircularsComponent implements OnInit {
     this.loadSignatoryOptions();
     this.loadDepartmentOptions(this.state.filters.source);
     this.loadCirculars();
-
-    this.searchControl.valueChanges.pipe(
-      debounceTime(350),
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe(() => this.applySearch());
   }
 
   applySearch(): void {
-    if (this.searchControl.value.trim() !== this.search) this.onApply();
-  }
+    const query = this.searchControl.value.trim();
+    const clearingSearch = query === '' && this.search !== '';
+    if (!clearingSearch && query.length < 3) {
+      this.searchTooShort = true;
+      return;
+    }
 
-  setScope(scope: SearchScope): void {
-    if (this.scope === scope) return;
-    this.scope = scope;
-    if (this.searchControl.value.trim() || this.search) this.onApply();
+    this.searchTooShort = false;
+    this.search = query;
+    this.submittedSearchOptions = {
+      scope: this.scope,
+      matchMode: this.exactPhrase && this.scope !== 'reference' ? 'phrase' : 'keyword'
+    };
+    this.onApply();
   }
 
   loadCirculars() {
@@ -146,8 +153,8 @@ export class AllCircularsComponent implements OnInit {
     this.errorMessage = '';
     this.circularsRequest = this.apiService.getCircularsv2({
       search: this.search,
-      search_scope: this.scope,
-      match_mode: this.exactPhrase && this.scope !== 'reference' ? 'phrase' : 'keyword',
+      search_scope: this.submittedSearchOptions.scope,
+      match_mode: this.submittedSearchOptions.matchMode,
       source: this.state.filters.source,
       limit: this.pagination.limit,
       offset: this.pagination.offset,
@@ -499,7 +506,6 @@ export class AllCircularsComponent implements OnInit {
   }
 
   onApply(): void {
-    this.search = this.searchControl.value.trim();
     if (this.search) this.closeSignatoryDropdown();
     this.pagination.offset = 0;
     this.pageInput = '';
@@ -547,15 +553,15 @@ export class AllCircularsComponent implements OnInit {
     this.state.filters.signatory = [];
     this.state.filters.applicable_to_nse = null;
     this.state.filters.department = '';
-    this.pagination.offset = 0;
     this.state.filters.circular_nos = [];
     this.searchControl.reset();
     this.search = '';
+    this.searchTooShort = false;
     this.scope = 'all';
     this.exactPhrase = false;
     this.loadSignatoryOptions();
     this.loadDepartmentOptions(ExchangeSource.SEBI);
-    this.loadCirculars();
+    this.onApply();
   }
 
   getCleanSorurce(source: string) {
