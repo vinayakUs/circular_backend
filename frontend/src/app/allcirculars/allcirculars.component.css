@@ -331,8 +331,10 @@
   font-size: 13px;
 }
 
-.browse-date-label {
+.browse-filter-label {
   margin-inline-end: 5px;
+  color: #52525b;
+  font-size: 13px;
   font-weight: 500;
 }
 

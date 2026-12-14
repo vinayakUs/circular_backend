@@ -108,7 +108,7 @@
 
             <div class="browse-secondary-filters">
               <div class="browse-dates" role="group" aria-labelledby="circular-date-label">
-                <span class="browse-date-label" id="circular-date-label">Date</span>
+                <span class="browse-filter-label" id="circular-date-label">Date</span>
                 <button
                   *ngFor="let preset of recentDatePresets"
                   type="button"
@@ -199,7 +199,8 @@
               </div>
             </div>
 
-            <div class="browse-signatory-row" *ngIf="!search">
+            <div class="browse-signatory-row" *ngIf="!search" role="group" aria-labelledby="circular-signatory-label">
+              <span class="browse-filter-label" id="circular-signatory-label">Signatory</span>
               <div
                 #signatoryPicker
                 class="multi-select browse-picker browse-signatory"
@@ -210,11 +211,12 @@
                   #signatoryTrigger
                   class="multi-select-trigger"
                   type="button"
+                  aria-label="Select signatories"
                   [attr.aria-expanded]="showSignatoryDropdown"
                   [attr.aria-controls]="showSignatoryDropdown ? 'circular-signatories' : null"
                   (click)="toggleSignatoryDropdown()"
                 >
-                  <span>Signatory</span>
+                  <span>Select names</span>
                   <svg class="multi-select-caret" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" />
                   </svg>
