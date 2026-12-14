@@ -599,6 +599,16 @@ class ElasticsearchClient:
             options = {"query": query, "_name": name, "boost": boost}
             if mode == "phrase":
                 clauses.append({"match_phrase": {field: options}})
+            elif scope == "reference":
+                reference_query = {"query": query, "operator": "and"}
+                clauses.append({"bool": {
+                    "_name": name,
+                    "should": [
+                        {"match": {field: {**reference_query, "boost": boost}}},
+                        {"match_bool_prefix": {field: reference_query}},
+                    ],
+                    "minimum_should_match": 1,
+                }})
             else:
                 clauses.append({"match": {field: {**options, "operator": "and"}}})
             if name != "content":

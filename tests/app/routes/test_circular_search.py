@@ -76,6 +76,32 @@ def test_only_highlight_matching_fields_and_distinct_passages():
     assert item["match"]["snippets"] == [{"chunk_index": 1, "text": "<mark>Margin collection</mark> rules"}]
 
 
+def test_circular_number_search_includes_prefix_query(search):
+    api, client = search
+    client.open_point_in_time.return_value = {"id": "snapshot"}
+    client.search.return_value = {
+        "hits": {"hits": [{
+            "_source": {"circular_db_id": "A", "full_reference": "NSE/SURV/77834"},
+            "_score": 1,
+            "matched_queries": ["reference"],
+        }]},
+        "aggregations": {"ids": {"buckets": [{"doc_count": 1}]}},
+    }
+    response = api.get("/api/circulars?search=7783&search_scope=reference&source=NSE")
+    assert response.status_code == 200
+    assert response.json["data"]["circulars"][0]["full_reference"] == "NSE/SURV/77834"
+    query = client.search.call_args.kwargs["query"]["bool"]
+    assert {"terms": {"source": ["NSE"]}} in query["filter"]
+    assert query["should"] == [{"bool": {
+        "_name": "reference",
+        "should": [
+            {"match": {"full_reference": {"query": "7783", "operator": "and", "boost": 5}}},
+            {"match_bool_prefix": {"full_reference": {"query": "7783", "operator": "and"}}},
+        ],
+        "minimum_should_match": 1,
+    }}]
+
+
 def test_timeout_closes_snapshot_without_returning_partial_results(search):
     api, client = search
     client.open_point_in_time.return_value = {"id": "snapshot"}
