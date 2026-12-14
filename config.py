@@ -20,9 +20,9 @@ class Config:
     FLASK_ENV = os.getenv("FLASK_ENV", "development")
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
-    NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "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")
-    MINMAX_API_KEY = os.getenv("MINMAX_API_KEY", "")
-    MINMAX_BASE_URL = os.getenv("MINMAX_BASE_URL", "https://api.minimax.chat/v1")
+    NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
+    MINMAX_API_KEY = os.getenv("MINMAX_API_KEY")
+    MINMAX_BASE_URL = os.getenv("MINMAX_BASE_URL")
     ACTION_ITEM_MODEL = os.getenv(
         "ACTION_ITEM_MODEL", "minimaxai/minimax-m2.7"
     )
@@ -89,11 +89,8 @@ class Config:
         "CAPTCHA_FONT_FILE",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     )
-    DATABASE_URL = os.getenv(
-        "DATABASE_URL", "oracle+oracledb://circular_user:MyAppPass123@localhost:1521/XEPDB1"
-    )
     POSTGRES_URL = os.getenv(
-        "POSTGRES_URL", "postgresql://postgres:postgres@localhost:5432/circular_backend"
+        "POSTGRES_URL"
     )
     DB_MIN_SIZE = int(os.getenv("DB_MIN_SIZE", "3"))
     DB_MAX_SIZE = int(os.getenv("DB_MAX_SIZE", "20"))
@@ -116,8 +113,8 @@ class Config:
     SCRAPER_ENABLED_SOURCES = _parse_scraper_sources(
         os.getenv("SCRAPER_ENABLED_SOURCES")
     )
-    ENFORCEMENT_CRAWLER_BASE_URL = os.getenv(
-        "ENFORCEMENT_CRAWLER_BASE_URL", "http://localhost:8001"
+    ENFORCEMENT_CRAWLER_BASE_URL = (
+        os.getenv("ENFORCEMENT_CRAWLER_BASE_URL") or ""
     ).rstrip("/")
     ENFORCEMENT_CRAWLER_AUTH_TOKEN = os.getenv(
         "ENFORCEMENT_CRAWLER_AUTH_TOKEN", ""
@@ -131,13 +128,9 @@ class Config:
     # FRONTEND_BASE_URL = os.getenv(
     #     "FRONTEND_BASE_URL", "https://circular-hub.go.akamai-access.com"
     # )
-    ELASTICSEARCH_USERNAME = os.getenv("ELASTICSEARCH_USERNAME", "elastic")
-    ELASTICSEARCH_PASSWORD = os.getenv(
-        "ELASTICSEARCH_PASSWORD", "H9QWD2laWoDp3yVLWnz3MNcJ"
-    )
-    ELASTICSEARCH_INDEX_NAME = os.getenv(
-        "ELASTICSEARCH_INDEX_NAME", "circulars_chunks"
-    )
+    ELASTICSEARCH_USERNAME = os.getenv("ELASTICSEARCH_USERNAME")
+    ELASTICSEARCH_PASSWORD = os.getenv("ELASTICSEARCH_PASSWORD")
+    ELASTICSEARCH_INDEX_NAME = os.getenv("ELASTICSEARCH_INDEX_NAME", "circulars_chunks")
     ES_INDEXER_BATCH_SIZE = int(os.getenv("ES_INDEXER_BATCH_SIZE", "50"))
     ES_CHUNK_SIZE = int(os.getenv("ES_CHUNK_SIZE", "800"))
     ES_CHUNK_OVERLAP = int(os.getenv("ES_CHUNK_OVERLAP", "50"))
@@ -186,8 +179,8 @@ class Config:
     LLM_PROVIDER = os.getenv("LLM_PROVIDER", "nvidia").strip().lower()
 
     # Natural-language search engine (app/services/search_engine)
-    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "tp-sv5cveiik521op89bpomudt8avglow8fbtipm1hvus9ich8m")
-    OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://token-plan-sgp.xiaomimimo.com/v1")  # proxy/gateway for ChatAnthropic; empty = api.anthropic.com
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+    OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL")  # proxy/gateway for ChatAnthropic; empty = api.anthropic.com
     SEARCH_PARSER_MODEL = os.getenv("SEARCH_PARSER_MODEL", "mimo-v2.6-pro")
     SEARCH_AGENT_MODEL = os.getenv("SEARCH_AGENT_MODEL", "mimo-v2.6-pro")
     SEARCH_SUMMARY_MODEL = os.getenv("SEARCH_SUMMARY_MODEL", "mimo-v2.6-pro")
@@ -200,7 +193,7 @@ class Config:
     AWS_S3_REGION = os.getenv("AWS_S3_REGION", "us-east-1")
     AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "test")
     AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "test")
-    AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_ENDPOINT_URL", "http://localhost:4566")
+    AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_ENDPOINT_URL")
 
     # SMTP / Email settings
     SMTP_HOST = os.getenv("SMTP_HOST", "smtp.company.com")
@@ -220,13 +213,9 @@ class Config:
     # v3 endpoint returns a transactionID; v1/v2 do not.
     # Required fields per v3 docs: appName, from, to, subject, html.
     INTERNAL_SPLITTER_EMAIL_URL = os.getenv(
-        "INTERNAL_SPLITTER_EMAIL_URL",
-        "https://uatnotificationsplitter.nse.co.in:8060/v3/email/send",
+        "INTERNAL_SPLITTER_EMAIL_URL"
     )
-    INTERNAL_SPLITTER_AUTH_TOKEN = os.getenv(
-        "INTERNAL_SPLITTER_AUTH_TOKEN",
-        "bm90aWZpY2F0aW9uLXNwbGl0dGVyLXRyYW5zYWN0aW9uYWw=",
-    )
+    INTERNAL_SPLITTER_AUTH_TOKEN = os.getenv("INTERNAL_SPLITTER_AUTH_TOKEN")
     INTERNAL_SPLITTER_APP_NAME = os.getenv("INTERNAL_SPLITTER_APP_NAME", "CircularHub")
     INTERNAL_SPLITTER_TIMEOUT_SECONDS = float(
         os.getenv("INTERNAL_SPLITTER_TIMEOUT_SECONDS", "10")
