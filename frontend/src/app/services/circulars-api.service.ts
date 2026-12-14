@@ -391,9 +391,12 @@ export class CircularsApiService {
     );
   }
 
-  getAvailableSignatories(): Observable<{ items: { name: string }[] }> {
+  getAvailableSignatories(source?: string): Observable<{ items: { name: string }[] }> {
+    const queryParams = new URLSearchParams();
+    appendSources(queryParams, source);
+    const qs = queryParams.toString();
     return this.http.get<{ items: { name: string }[] }>(
-      `${this.baseUrl}/api/signatories`
+      qs ? `${this.baseUrl}/api/signatories?${qs}` : `${this.baseUrl}/api/signatories`
     );
   }
 

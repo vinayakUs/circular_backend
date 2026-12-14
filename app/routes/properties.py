@@ -9,6 +9,7 @@ from flask import request
 from app.auth.ldap_auth import require_auth
 from db.postgres_client import get_postgres_client
 from ingestion.repository.properties_repository import PropertiesRepository
+from utils.exchange_source import ExchangeSource
 
 
 def register_routes(app) -> None:
@@ -40,10 +41,15 @@ def register_routes(app) -> None:
 
     @app.get("/api/signatories")
     def list_signatories():
+        try:
+            sources = ExchangeSource.parse_list(request.args.getlist("source"))
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
+
         db_client = get_postgres_client()
         from ingestion.repository.circular_signatory_repository import CircularSignatoryRepository
         repo = CircularSignatoryRepository(db_pool=db_client.get_pool())
-        names = repo.list_distinct_names()
+        names = repo.list_distinct_names(sources)
         return {"items": [{"name": n} for n in names]}
 
     @app.get("/api/departments")

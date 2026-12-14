@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
+from utils.exchange_source import ExchangeSource
+
 
 @dataclass(slots=True)
 class Signatory:
@@ -77,13 +79,18 @@ class CircularSignatoryRepository:
             rows = cursor.fetchall()
         return [r for row in rows if (r := self._row_to_record(row))]
 
-    def list_distinct_names(self) -> list[str]:
-        """Return distinct signatory names, sorted alphabetically."""
+    def list_distinct_names(self, sources: list[ExchangeSource] | None = None) -> list[str]:
+        """Return distinct signatory names for the requested sources, sorted alphabetically."""
+        query = "SELECT DISTINCT cs.signatory_name FROM circular_signatories cs"
+        params = []
+        if sources:
+            query += " JOIN circulars c ON c.id = cs.circular_id WHERE c.source = ANY(%s)"
+            params.append([source.value for source in sources])
+        query += " ORDER BY cs.signatory_name"
+
         with self.db_pool.acquire() as conn:
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT DISTINCT signatory_name FROM circular_signatories ORDER BY signatory_name"
-            )
+            cursor.execute(query, params)
             return [row[0] for row in cursor.fetchall() if row[0]]
 
     def get_signatories_for_circular_ids(self, circular_ids: list[UUID]) -> dict[UUID, list[CircularSignatoryRecord]]:

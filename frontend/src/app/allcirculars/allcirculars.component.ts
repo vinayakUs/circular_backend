@@ -21,6 +21,7 @@ export class AllCircularsComponent implements OnInit {
   state = inject(CircularfilterstateService);
   private router = inject(Router);
   private circularsRequest?: Subscription;
+  private signatoriesRequest?: Subscription;
 
   loading = true;
   errorMessage = '';
@@ -111,6 +112,7 @@ export class AllCircularsComponent implements OnInit {
     if (this.state.filters.source === ExchangeSource.ALL) {
       this.state.filters.source = ExchangeSource.SEBI;
       this.state.filters.department = '';
+      this.state.filters.signatory = [];
     }
     this.showCustomDateRange = false;
     this.selectedDatePreset = this.matchingDatePreset();
@@ -201,7 +203,13 @@ export class AllCircularsComponent implements OnInit {
 
 
   loadSignatoryOptions(): void {
-    this.apiService.getAvailableSignatories().subscribe({
+    this.signatoriesRequest?.unsubscribe();
+    this.signatoryOptions = [];
+    this.signatoryQuery = '';
+    this.closeSignatoryDropdown();
+    this.signatoriesRequest = this.apiService.getAvailableSignatories(this.state.filters.source).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (data) => {
         this.signatoryOptions = data.items.map(i => i.name);
       },
@@ -481,6 +489,8 @@ export class AllCircularsComponent implements OnInit {
   onExchangeChange(value: ExchangeSource): void {
     if (value === this.state.filters.source) return;
     this.state.filters.source = value;
+    this.state.filters.signatory = [];
+    this.loadSignatoryOptions();
     this.departmentOptions = [];
     this.closeDepartmentDropdown();
     const hasDepartment = this.hasDepartment;
@@ -543,6 +553,7 @@ export class AllCircularsComponent implements OnInit {
     this.search = '';
     this.scope = 'all';
     this.exactPhrase = false;
+    this.loadSignatoryOptions();
     this.loadDepartmentOptions(ExchangeSource.SEBI);
     this.loadCirculars();
   }
