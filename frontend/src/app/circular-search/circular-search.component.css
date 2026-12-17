@@ -137,6 +137,36 @@ header button {
   white-space: nowrap;
 }
 
+.compact section {
+  inset: calc(100% + 5px) -1px auto;
+  max-height: min(152px, 40vh);
+  padding: 4px;
+  border-radius: 9px;
+  box-shadow: 0 4px 12px rgba(25, 32, 60, 0.08);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.compact header {
+  padding: 0 8px;
+  min-height: 26px;
+  font-size: 11px;
+}
+
+.compact .recent {
+  gap: 8px;
+  padding: 0 8px;
+  min-height: 29px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  line-height: 17px;
+}
+
+.compact .recent svg {
+  width: 13px;
+  height: 13px;
+}
+
 @media (max-width: 768px) {
   input, .compact input { font-size: 16px; }
 }
