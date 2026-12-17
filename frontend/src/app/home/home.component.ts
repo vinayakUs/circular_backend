@@ -2,7 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { DecimalPipe, DatePipe, NgIf, NgFor } from '@angular/common';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { CircularsApiService, Circular, PaginatedCircularsResponse, CountsResponse } from '../services/circulars-api.service';
+import { CircularsApiService, CircularListItem, CountsResponse } from '../services/circulars-api.service';
 
 @Component({
   selector: 'app-home',
@@ -15,30 +15,11 @@ export class HomeComponent implements OnInit {
   private apiService = inject(CircularsApiService);
   private router = inject(Router);
   counts: CountsResponse | null = null;
-  circulars: Circular[] = [];
+  circulars: CircularListItem[] = [];
   loadingCounts = true;
   loadingCirculars = true;
   isApiError = false;
   searchQuery = '';
-  today: string = new Date().toISOString().split('T')[0];
-  todayTotalCount = 0;
-  todaySebiCount = 0;
-  todayNseCount = 0;
-  selectedExchange: 'ALL' | 'SEBI' | 'NSE' = 'ALL';
-
-  get filteredCirculars(): Circular[] {
-    if (this.selectedExchange === 'ALL') return this.circulars;
-    if (this.selectedExchange === 'SEBI') {
-      return this.circulars.filter(circular => circular.source.toUpperCase().startsWith('SEBI'));
-    }
-    return this.circulars.filter(circular => circular.source.toUpperCase() === 'NSE');
-  }
-
-  get emptyCircularMessage(): string {
-    if (this.selectedExchange === 'NSE') return 'All quiet at the NSE today';
-    if (this.selectedExchange === 'SEBI') return 'All quiet at SEBI today';
-    return 'All quiet on the regulatory front today';
-  }
 
   ngOnInit(): void {
     this.apiService.getCounts().subscribe({
@@ -52,18 +33,27 @@ export class HomeComponent implements OnInit {
       }
     });
 
-    this.apiService.getLatestCirculars().subscribe({
-      next: (data: PaginatedCircularsResponse) => {
-        this.circulars = data.data.circulars;
-        this.todayTotalCount = data.pagination.total;
-        this.todaySebiCount = this.circulars.filter(c => c.source.toUpperCase().startsWith('SEBI')).length;
-        this.todayNseCount = this.circulars.filter(c => c.source.toUpperCase() === 'NSE').length;
+    const now = new Date();
+    const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = dateFormat.format(now);
+    const start = new Date(now);
+    start.setUTCDate(start.getUTCDate() - 6);
+
+    this.apiService.getCircularsv2({
+      from_date: dateFormat.format(start),
+      to_date: today,
+      limit: 100,
+      offset: 0,
+    }).subscribe({
+      next: ({ data }) => {
+        // The API returns newest issues first across all sources.
+        const todayCount = data.circulars.filter(c => c.issue_date === today).length;
+        this.circulars = data.circulars.slice(0, Math.max(10, todayCount));
         this.loadingCirculars = false;
         this.isApiError = false;
       },
       error: () => {
         this.circulars = [];
-        this.todayTotalCount = 0;
         this.loadingCirculars = false;
         this.isApiError = true;
       }
@@ -72,10 +62,6 @@ export class HomeComponent implements OnInit {
 
   navigateToCircular(circularId: string): void {
     this.router.navigate(['/circular', circularId]);
-  }
-
-  setExchange(exchange: 'ALL' | 'SEBI' | 'NSE'): void {
-    this.selectedExchange = exchange;
   }
 
   sourceLabel(source: string): string {

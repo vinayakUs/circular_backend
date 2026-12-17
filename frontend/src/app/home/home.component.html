@@ -45,28 +45,10 @@
     <section class="today-circulars-section" aria-labelledby="today-circulars-title">
       <div class="today-circulars-container">
         <header class="today-circulars-header">
-          <div>
-            <h2 id="today-circulars-title">
-              Latest circulars <span class="latest-date">· {{ today | date:'EEEE, dd MMMM yyyy' }}</span>
-            </h2>
-          </div>
-          <div class="exchange-filters" role="group" aria-label="Filter circulars by exchange">
-            <button type="button" class="exchange-filter" [class.active]="selectedExchange === 'ALL'"
-              [attr.aria-pressed]="selectedExchange === 'ALL'" (click)="setExchange('ALL')">
-              All <span class="filter-count">{{ todayTotalCount }}</span>
-            </button>
-            <button type="button" class="exchange-filter" [class.active]="selectedExchange === 'SEBI'"
-              [attr.aria-pressed]="selectedExchange === 'SEBI'" (click)="setExchange('SEBI')">
-              SEBI <span class="filter-count">{{ todaySebiCount }}</span>
-            </button>
-            <button type="button" class="exchange-filter" [class.active]="selectedExchange === 'NSE'"
-              [attr.aria-pressed]="selectedExchange === 'NSE'" (click)="setExchange('NSE')">
-              NSE <span class="filter-count">{{ todayNseCount }}</span>
-            </button>
-          </div>
+          <h2 id="today-circulars-title">Latest circulars</h2>
         </header>
 
-        <div class="timeline-loading" *ngIf="loadingCirculars" aria-label="Loading today’s circulars">
+        <div class="timeline-loading" *ngIf="loadingCirculars" aria-label="Loading latest circulars">
           <div class="timeline-loading-row" *ngFor="let item of [1, 2, 3]">
             <span class="timeline-loading-dot"></span>
             <div class="timeline-loading-content">
@@ -77,16 +59,16 @@
         </div>
 
         <div class="timeline-error" *ngIf="!loadingCirculars && isApiError" role="status">
-          We couldn’t load today’s circulars. Please try again later.
+          We couldn’t load latest circulars. Please try again later.
         </div>
 
-        <div class="circular-timeline" *ngIf="!loadingCirculars && !isApiError && filteredCirculars.length">
-          <button class="timeline-item" type="button" *ngFor="let circ of filteredCirculars"
+        <div class="circular-timeline" *ngIf="!loadingCirculars && !isApiError && circulars.length">
+          <button class="timeline-item" type="button" *ngFor="let circ of circulars"
             (click)="navigateToCircular(circ.id)">
             <span class="exchange-badge" [class]="circ.source.toLowerCase()">{{ sourceLabel(circ.source) }}</span>
             <span class="timeline-entry">
               <span class="timeline-title">{{ circ.title }}</span>
-              <span class="timeline-reference">{{ circ.full_reference || circ.circular_id }}</span>
+              <span class="timeline-reference">{{ circ.issue_date | date:"dd MMM yyyy" }} · {{ circ.full_reference || circ.circular_id }}</span>
             </span>
             <svg class="timeline-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M5 12h14M13 6l6 6-6 6" />
@@ -94,10 +76,9 @@
           </button>
         </div>
 
-        <div class="timeline-empty" *ngIf="!loadingCirculars && !isApiError && !filteredCirculars.length" role="status">
+        <div class="timeline-empty" *ngIf="!loadingCirculars && !isApiError && !circulars.length" role="status">
           <span class="quiet-icon" aria-hidden="true">☼</span>
-          <h3>{{ emptyCircularMessage }}</h3>
-          <p>No new updates for this selection today.</p>
+          <h3>No circulars issued in the last seven days.</h3>
         </div>
       </div>
     </section>
