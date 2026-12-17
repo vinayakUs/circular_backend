@@ -63,18 +63,17 @@
 }
 
 .view-all {
-  padding: 7px 14px;
-  border-radius: 6px;
-  background: #eef0ff;
+  padding: 8px 0;
   color: #414bb5;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .view-all:hover {
-  background: #dfe2ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .view-all:focus-visible,
