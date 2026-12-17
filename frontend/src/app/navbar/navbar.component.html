@@ -7,15 +7,6 @@
         class="navbar-logo-img"
       />
     </a>
-    <form class="nav-search" role="search" (submit)="$event.preventDefault(); searchCirculars(query.value)">
-      <input #query type="search" placeholder="Search circulars" aria-label="Search circulars" />
-      <button type="submit" aria-label="Submit search">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" />
-          <path d="M15 15l6 6" />
-        </svg>
-      </button>
-    </form>
     <div class="nav-links">
       <!-- <a href="/personas" class="nav-link">Personas</a> -->
       <a
@@ -33,6 +24,17 @@
       <a routerLink="/upcoming-changes" routerLinkActive="active" class="nav-link">Changes</a>
       <a routerLink="/keyword-search" class="nav-link">Search</a>
       <a routerLink="/allcirculars" class="nav-link">All Circulars</a>
+    </div>
+    <form class="nav-search" role="search" (submit)="$event.preventDefault(); searchCirculars(query.value)">
+      <input #query type="search" placeholder="Search circulars" aria-label="Search circulars" />
+      <button type="submit" aria-label="Submit search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" />
+          <path d="M15 15l6 6" />
+        </svg>
+      </button>
+    </form>
+    <div class="nav-account">
       <span
         *ngIf="isAuthenticated && currentPersonaName"
         class="persona-pill"
@@ -44,7 +46,7 @@
         >Login</a
       >
       <div *ngIf="isAuthenticated" class="user-menu">
-        <button class="user-dropdown-trigger" (click)="toggleDropdown()">
+        <button class="user-dropdown-trigger" aria-label="Account menu" (click)="toggleDropdown()">
           <svg
             xmlns="http://www.w3.org/2000/svg"
             width="20"

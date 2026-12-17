@@ -18,7 +18,7 @@
   height: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 24px;
 }
 
 .navbar-logo {
@@ -42,6 +42,7 @@
   color: #0a0a0a;
 }
 
+.nav-account,
 .nav-links {
   display: flex;
   align-items: center;
@@ -99,6 +100,9 @@
 
 .username {
   margin-left: 8px;
+  max-width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 14px;
   color: #333;
   font-weight: 500;
@@ -110,6 +114,7 @@
 }
 
 @media (max-width: 768px) {
+  .nav-account,
   .nav-links {
     display: none;
   }
@@ -303,7 +308,7 @@
   color: #1a1a1a;
   line-height: 1.2;
   white-space: nowrap;
-  max-width: 240px;
+  max-width: 180px;
 }
 
 .persona-pill-label {
@@ -311,15 +316,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.nav-links, .nav-account {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.nav-account {
+  gap: 14px;
+}
+
 .nav-search {
   display: flex;
-  flex: 1 1 280px;
-  min-width: 0;
-  max-width: 320px;
-  margin: 0 16px;
-  background: #f6f7fa;
-  border: 1px solid #dddfe8;
-  border-radius: 8px;
+  align-items: center;
+  box-sizing: border-box;
+  flex: 0 1 230px;
+  min-width: 156px;
+  margin-left: auto;
+  background: #f5f6f8;
+  border: 1px solid transparent;
+  border-radius: 9px;
 }
 
 .nav-search:focus-within {
@@ -330,7 +346,7 @@
 .nav-search input {
   flex: 1;
   min-width: 0;
-  padding: 0 0 0 10px;
+  padding: 0 8px 0 0;
   border: none;
   background: transparent;
   outline: none;
@@ -339,10 +355,11 @@
 }
 
 .nav-search button {
+  order: -1;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 34px;
+  flex: 0 0 34px;
+  height: 32px;
   background: transparent;
   border: none;
   color: #545970;
@@ -354,12 +371,18 @@
 }
 
 @media (min-width: 769px) and (max-width: 1100px) {
-  .nav-links { gap: 12px; }
-  .persona-pill { max-width: clamp(52px, 100vw - 760px, 170px); }
+  .username { display: none; }
+  .navbar-container { padding: 0 14px; gap: 14px; }
+  .nav-links, .nav-account { gap: 12px; }
+  .persona-pill { max-width: clamp(60px, 100vw - 778px, 170px); }
+}
+
+@media (max-width: 840px) {
+  .persona-pill { display: none; }
 }
 
 @media (max-width: 768px) {
-  .navbar-container { padding: 0 12px; }
-  .nav-search { margin: 0 0 0 12px; }
+  .navbar-container { padding: 0 12px; gap: 14px; }
+  .nav-search { flex: 1; min-width: 0; max-width: 320px; }
   .nav-search input { font-size: 16px; }
 }
