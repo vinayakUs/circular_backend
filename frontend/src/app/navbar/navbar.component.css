@@ -317,6 +317,10 @@
   white-space: nowrap;
 }
 
+.nav-links {
+  margin-left: auto;
+}
+
 .nav-links, .nav-account {
   flex-shrink: 0;
   white-space: nowrap;
@@ -332,7 +336,6 @@
   box-sizing: border-box;
   flex: 0 1 230px;
   min-width: 156px;
-  margin-left: auto;
   background: #f5f6f8;
   border: 1px solid transparent;
   border-radius: 9px;
