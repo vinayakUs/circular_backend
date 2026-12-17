@@ -324,7 +324,7 @@
                         }}</span>
                       </div>
                     </div>
-                    <a class="circular-title" [routerLink]="['/circular', circ.id]" target="_blank">
+                    <a class="circular-title" [routerLink]="['/circular', circ.id]" target="_blank" draggable="false">
                       @if (circ.match?.title_highlight; as title) {
                         <span [innerHTML]="title"></span>
                       } @else { {{ circ.title }} }
