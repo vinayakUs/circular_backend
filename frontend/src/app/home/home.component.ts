@@ -1,13 +1,13 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { DecimalPipe, DatePipe, NgIf, NgFor } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CircularsApiService, CircularListItem, CountsResponse } from '../services/circulars-api.service';
 
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [DecimalPipe, DatePipe, NgIf, NgFor, FormsModule],
+  imports: [DecimalPipe, DatePipe, NgIf, NgFor, FormsModule, RouterLink],
   templateUrl: './home.component.html',
   styleUrl: './home.component.css'
 })
