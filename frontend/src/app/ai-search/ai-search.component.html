@@ -97,15 +97,16 @@
         </div>
 
         <div class="results-list" *ngIf="filteredResults.length; else noCards">
-          <div class="circular-card" *ngFor="let item of filteredResults" (click)="onCardClick(item)"
-            (keydown.enter)="onCardClick(item)" role="button" tabindex="0">
+          <div class="circular-card" *ngFor="let item of filteredResults" (click)="onCardClick(item, $event)"
+            (keydown.enter)="onCardClick(item, $event)" role="button" tabindex="0">
             <div class="card-top">
               <span class="exchange-badge" [ngClass]="badgeClass(item.source)">{{ item.source }}</span>
               <span class="circular-no">{{ item.circular_no }}</span>
               <span class="circular-date">{{ formatDate(item.issue_date) }}</span>
             </div>
             <p class="circular-title">{{ item.title }}</p>
-            <p class="circular-summary" *ngIf="item.short_summary">{{ item.short_summary }}</p>
+            <div class="circular-summary" *ngIf="item.short_summary as summary"
+              [innerHTML]="summary | circularSummary"></div>
             <p class="circular-dept" *ngIf="item.department">{{ item.department }}</p>
             <span class="applicability-badge" [class.not-applicable]="item.applicable_to_nse === false" *ngIf="item.applicable_to_nse !== null && item.applicable_to_nse !== undefined">
               {{ item.applicable_to_nse ? 'Applicable to NSE' : 'Not Applicable to NSE' }}

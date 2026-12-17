@@ -6,6 +6,7 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
 import { SearchHistoryService } from '../services/search-history.service';
 import { marked } from 'marked';
+import { CircularSummaryPipe } from './circular-summary.pipe';
 
 import {
   AiSearchApiService,
@@ -19,7 +20,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 @Component({
   selector: 'app-ai-search',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, CircularSummaryPipe],
   templateUrl: './ai-search.component.html',
   styleUrl: './ai-search.component.css',
   standalone: true
@@ -206,7 +207,8 @@ export class AiSearchComponent implements OnInit, OnDestroy {
     }
   }
 
-  onCardClick(item: AiSearchResultItem): void {
+  onCardClick(item: AiSearchResultItem, event: Event): void {
+    if (event.target instanceof Element && event.target.closest('a')) return;
     this.router.navigate(['/circular', item.id]);
   }
 
