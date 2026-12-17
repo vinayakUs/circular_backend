@@ -342,8 +342,7 @@
 }
 
 .nav-search:focus-within {
-  border-color: #5e6ad2;
-  background: white;
+  background: #e9edf3;
 }
 
 .nav-search input {
