@@ -1,4 +1,4 @@
-<form role="search" [class.compact]="compact()" [class.joined]="compact() && open && matches().length > 0"
+<form role="search" [class.compact]="compact()" [class.joined]="!compact() && open && matches().length > 0"
       (submit)="$event.preventDefault(); submit(field.value)"
       (focusout)="onFocusOut($event)" (keydown.escape)="$event.preventDefault(); field.focus(); open = false">
   @if (!compact()) {
@@ -22,7 +22,7 @@
   </button>
   @if (open && matches().length) {
     <section aria-label="Recent searches" (mousedown)="$event.preventDefault()">
-      @if (!compact()) {
+      @if (compact()) {
         <header>
           Recent searches
           <button type="button" (click)="history.clear(); field.focus()">Clear all</button>
@@ -35,7 +35,7 @@
             <path d="M12 6v6l4 2" />
           </svg>
           <span>{{ item }}</span>
-          @if (compact()) {
+          @if (!compact()) {
             <svg class="recent-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor"
                  stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 12L4 4h7M4 4v7" />

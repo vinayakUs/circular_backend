@@ -137,51 +137,72 @@ header button {
   white-space: nowrap;
 }
 
-form.compact.joined {
-  border-radius: 9px 9px 0 0;
+form.joined {
+  border-radius: 24px 24px 0 0;
   border-bottom-color: transparent;
-  box-shadow: 0 2px 10px rgba(25, 32, 60, 0.08);
 }
 
-/* Keep the inset divider fixed as older searches scroll underneath. */
-.compact.joined::after {
+.joined::after {
   content: '';
   position: absolute;
-  inset: auto 12px -1px;
+  inset: auto 20px -1px;
   height: 1px;
   background: #e9ebf1;
   z-index: 11;
 }
 
-.compact section {
+.joined section {
   inset: 100% -1px auto;
-  max-height: min(90px, 40vh);
-  padding: 4px;
-  border-color: #e2e5e9;
+  max-height: min(119px, 40vh);
+  padding: 8px;
+  border-color: #dfe1e5;
   border-top: 0;
-  border-radius: 0 0 9px 9px;
-  box-shadow: 0 7px 12px -6px rgba(25, 32, 60, 0.14);
+  border-radius: 0 0 24px 24px;
+  box-shadow: 0 8px 14px -6px rgba(32, 33, 36, 0.16);
   scrollbar-width: thin;
   overscroll-behavior: contain;
+}
+
+.joined .recent {
+  padding: 0 12px;
+  min-height: 34px;
+  gap: 12px;
+}
+
+.recent-arrow {
+  margin-left: auto;
+  width: 16px;
+  height: 16px;
+}
+
+.compact section {
+  inset: calc(100% + 5px) -1px auto;
+  max-height: min(152px, 40vh);
+  padding: 4px;
+  border-radius: 9px;
+  box-shadow: 0 4px 12px rgba(25, 32, 60, 0.08);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.compact header {
+  padding: 0 8px;
+  min-height: 26px;
+  font-size: 11px;
 }
 
 .compact .recent {
   gap: 8px;
   padding: 0 8px;
-  min-height: 27px;
+  min-height: 29px;
   border-radius: 5px;
   font-size: 12.5px;
   line-height: 17px;
 }
 
 .compact .recent svg {
-  width: 15px;
-  height: 15px;
-  color: #8e97a8;
-}
-
-.recent-arrow {
-  margin-left: auto;
+  width: 13px;
+  height: 13px;
 }
 
 @media (max-width: 768px) {
