@@ -1,13 +1,16 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { Subscription } from 'rxjs';
+import { SearchHistoryService } from '../services/search-history.service';
 import { marked } from 'marked';
 
 import {
   AiSearchApiService,
   AiSearchPayload,
+  SearchPage,
   AiSearchResultItem,
   AiSummarySource,
 } from '../services/ai-search-api.service';
@@ -21,7 +24,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
   styleUrl: './ai-search.component.css',
   standalone: true
 })
-export class AiSearchComponent implements OnInit {
+export class AiSearchComponent implements OnInit, OnDestroy {
   private api = inject(AiSearchApiService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
@@ -32,19 +35,33 @@ export class AiSearchComponent implements OnInit {
   error: string | null = null;
   payload: AiSearchPayload | null = null;
 
-  activeSource = '';
-  activeYear = '';
+  private history = inject(SearchHistoryService);
+  private subscriptions = new Subscription();
+  private request?: Subscription;
+  private page?: SearchPage;
+
+  get activeSource(): string { return this.page?.source ?? ''; }
+  set activeSource(value: string) { if (this.page) this.page.source = value; }
+  get activeYear(): string { return this.page?.year ?? ''; }
+  set activeYear(value: string) { if (this.page) this.page.year = value; }
+
   copied = false;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   private summaryHtmlCache: { text: string; value: SafeHtml } | null = null;
 
   ngOnInit(): void {
-    this.route.queryParamMap.subscribe(params => {
-      const query = params.get('q')?.trim() ?? '';
-      if (!query || query === this.query) return;
-      this.query = query;
-      this.submit();
-    });
+    this.subscriptions.add(this.route.queryParamMap.subscribe(params => {
+      const q = params.get('q')?.trim() ?? '';
+      this.query = q;
+      const navigation = this.router.getCurrentNavigation() ?? this.router.lastSuccessfulNavigation;
+      this.load(q, navigation?.trigger === 'popstate');
+    }));
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
+    this.request?.unsubscribe();
+    if (this.copiedTimer) clearTimeout(this.copiedTimer);
   }
 
   get understoodAs(): string {
@@ -89,14 +106,32 @@ export class AiSearchComponent implements OnInit {
   submit(): void {
     const q = this.query.trim();
     if (!q || this.loading) return;
-    this.loading = true;
+    this.history.record(q);
+    if (q !== this.route.snapshot.queryParamMap.get('q')) {
+      this.router.navigate(['/ai-search'], { queryParams: { q } });
+      return;
+    }
+    this.load(q, false);
+  }
+
+  private load(q: string, restore: boolean): void {
+    this.request?.unsubscribe();
     this.error = null;
     this.payload = null;
     this.copied = false;
-    this.activeSource = '';
-    this.activeYear = '';
-    this.api.search(q).subscribe({
+    this.loading = !!q;
+    this.page = undefined;
+    if (!q) return;
+    this.page = this.api.openPage(q, restore);
+    const page = this.page;
+    if (page.payload) {
+      this.payload = page.payload;
+      this.loading = false;
+      return;
+    }
+    this.request = this.api.search(q).subscribe({
       next: p => {
+        page.payload = p;
         this.payload = p;
         this.loading = false;
       },

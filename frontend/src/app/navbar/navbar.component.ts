@@ -7,6 +7,7 @@ import { DepartmentModalComponent } from '../department-modal/department-modal.c
 import { UserManagementModalComponent } from '../user-management-modal/user-management-modal.component';
 import { CurrentPersonaService } from '../services/current-persona.service';
 import { personaIconPath } from '../util/persona-icons';
+import { CircularSearchComponent } from '../circular-search/circular-search.component';
 
 @Component({
   selector: 'app-navbar',
@@ -15,6 +16,7 @@ import { personaIconPath } from '../util/persona-icons';
     RouterLink,
     RouterLinkActive,
     NgIf,
+    CircularSearchComponent,
     DepartmentModalComponent,
     UserManagementModalComponent,
   ],
@@ -32,14 +34,6 @@ export class NavbarComponent {
   }
 
   dropdownOpen = false;
-
-  searchCirculars(value: string): void {
-    const q = value.trim();
-    if (!q) return;
-    this.dropdownOpen = false;
-    this.router.navigate(['/ai-search'], { queryParams: { q } });
-  }
-
 
   get currentUsername(): string {
     return this.authSvc.user()?.username ?? '';

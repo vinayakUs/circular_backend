@@ -338,62 +338,6 @@
   margin-bottom: 32px;
 }
 
-.search-box {
-  display: flex;
-  align-items: center;
-  background: #ffffff;
-  border: 1px solid #dfe1e5;
-  border-radius: 999px;
-  min-height: 58px;
-  padding: 5px 7px 5px 20px;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
-  box-shadow: 0 1px 6px rgba(32, 33, 36, 0.16);
-}
-
-.search-box:focus-within {
-  border-color: transparent;
-  box-shadow: 0 1px 6px rgba(32, 33, 36, 0.28);
-}
-
-.search-icon {
-  margin-left: 0;
-  color: #9aa0a6;
-  flex-shrink: 0;
-}
-
-.search-input {
-  flex: 1;
-  border: none;
-  padding: 12px 16px;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 15px;
-  color: #0a0a0a;
-  outline: none;
-  background: transparent;
-}
-
-.search-input::placeholder {
-  color: #9e9e9e;
-}
-
-.search-btn {
-  background: #5e6ad2;
-  border: none;
-  border-radius: 999px;
-  padding: 11px 22px;
-  font-family: 'Inter', sans-serif;
-  font-size: 14px;
-  font-weight: 500;
-  color: white;
-  cursor: pointer;
-  transition: background 0.15s ease;
-  margin-right: 4px;
-}
-
-.search-btn:hover {
-  background: #4e5bc2;
-}
-
 .trust-badges {
   display: flex;
   gap: 24px;
@@ -853,10 +797,6 @@
 
   .hero-title {
     font-size: 42px;
-  }
-
-  .search-box {
-    max-width: 100%;
   }
 
   .trust-badges {

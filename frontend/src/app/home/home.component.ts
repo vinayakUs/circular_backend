@@ -1,13 +1,13 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { DecimalPipe, DatePipe, NgIf, NgFor } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+import { CircularSearchComponent } from '../circular-search/circular-search.component';
 import { CircularsApiService, CircularListItem, CountsResponse } from '../services/circulars-api.service';
 
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [DecimalPipe, DatePipe, NgIf, NgFor, FormsModule, RouterLink],
+  imports: [DecimalPipe, DatePipe, NgIf, NgFor, CircularSearchComponent, RouterLink],
   templateUrl: './home.component.html',
   styleUrl: './home.component.css'
 })
@@ -19,7 +19,6 @@ export class HomeComponent implements OnInit {
   loadingCounts = true;
   loadingCirculars = true;
   isApiError = false;
-  searchQuery = '';
 
   ngOnInit(): void {
     this.apiService.getCounts().subscribe({
@@ -66,15 +65,5 @@ export class HomeComponent implements OnInit {
 
   sourceLabel(source: string): string {
     return source.toUpperCase() === 'SEBI_MASTER' ? 'SEBI MASTER' : source;
-  }
-
-  onSearch(): void {
-    if (this.searchQuery.trim()) {
-      this.router.navigate(['/ai-search'], {
-        queryParams: {
-          q: this.searchQuery.trim(),
-        }
-      });
-    }
   }
 }

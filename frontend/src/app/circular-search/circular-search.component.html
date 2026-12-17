@@ -1,0 +1,39 @@
+<form role="search" [class.compact]="compact()" (submit)="$event.preventDefault(); submit(field.value)"
+      (focusout)="onFocusOut($event)" (keydown.escape)="$event.preventDefault(); field.focus(); open = false">
+  @if (!compact()) {
+    <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.35-4.35" />
+    </svg>
+  }
+  <input #field type="search" autocomplete="off" aria-label="Search circulars"
+         [placeholder]="compact() ? 'Search circulars' : 'Search circulars, keywords, or topics...'"
+         (focus)="open = true" (click)="open = true" (input)="query.set(field.value); open = true" />
+  <button class="submit" type="submit" aria-label="Submit search">
+    @if (compact()) {
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="10" cy="10" r="7" />
+        <path d="M15 15l6 6" />
+      </svg>
+    } @else {
+      Search
+    }
+  </button>
+  @if (open && matches().length) {
+    <section aria-label="Recent searches" (mousedown)="$event.preventDefault()">
+      <header>
+        Recent searches
+        <button type="button" (click)="history.clear(); field.focus()">Clear all</button>
+      </header>
+      @for (item of matches(); track $index) {
+        <button type="button" class="recent" (click)="submit(item)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 6v6l4 2" />
+          </svg>
+          <span>{{ item }}</span>
+        </button>
+      }
+    </section>
+  }
+</form>

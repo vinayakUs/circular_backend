@@ -1,6 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, computed, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { AuthService } from './auth.service';
 import { environment } from '../../environments/environment';
 
 export interface AiSummarySource {
@@ -40,10 +41,44 @@ export interface AiSearchPayload {
   steps: number;
 }
 
+export interface SearchPage {
+  payload: AiSearchPayload | null;
+  source: string;
+  year: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AiSearchApiService {
   private http = inject(HttpClient);
   private baseUrl = environment.apiUrl;
+
+  private readonly auth = inject(AuthService);
+  private readonly account = computed(() => {
+    const user = this.auth.user();
+    return user ? 'user:' + (user.user_db_id || user.username) : 'guest';
+  });
+  private readonly pages = new Map<string, SearchPage>();
+  private owner = '';
+
+  // Only Back/Forward can reuse a page. A deliberate search always starts fresh.
+  openPage(q: string, restore: boolean): SearchPage {
+    const owner = this.account();
+    if (owner !== this.owner) {
+      this.pages.clear();
+      this.owner = owner;
+    }
+
+    const cached = restore ? this.pages.get(q) : undefined;
+    const page = cached ?? {
+      payload: null,
+      source: '',
+      year: '',
+    };
+    this.pages.delete(q);
+    this.pages.set(q, page);
+    if (this.pages.size > 10) this.pages.delete(this.pages.keys().next().value!);
+    return page;
+  }
 
   search(q: string): Observable<AiSearchPayload> {
     return this.http.post<AiSearchPayload>(`${this.baseUrl}/api/search`, { q, summaries: true });

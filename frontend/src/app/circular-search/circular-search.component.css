@@ -1,0 +1,134 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+form {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background: white;
+  border: 1px solid #dfe1e5;
+  border-radius: 999px;
+  min-height: 58px;
+  padding: 5px 11px 5px 20px;
+  box-shadow: 0 1px 6px rgba(32, 33, 36, 0.16);
+}
+
+form.compact {
+  min-height: 34px;
+  padding: 0;
+  background: #f5f6f8;
+  border: none;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+svg {
+  flex-shrink: 0;
+  color: #858b99;
+}
+
+form:focus-within .search-icon,
+.compact:focus-within .submit svg {
+  color: var(--primary);
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  font: 15px Inter, sans-serif;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+
+.compact input {
+  padding: 0 8px 0 0;
+  font-size: 14px;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  font: inherit;
+}
+
+.submit {
+  background: var(--primary);
+  color: white;
+  border-radius: 999px;
+  padding: 11px 22px;
+  font: 500 14px Inter, sans-serif;
+}
+
+.submit:hover {
+  background: var(--primary-hover);
+}
+
+.compact .submit {
+  order: -1;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+}
+
+section {
+  position: absolute;
+  z-index: 10;
+  inset: calc(100% + 8px) 0 auto;
+  max-height: min(360px, 40vh);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid #e6e8ef;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 8px 24px rgba(25, 32, 60, 0.1);
+  text-align: left;
+}
+
+header, .recent {
+  display: flex;
+  align-items: center;
+  padding: 10px;
+}
+
+header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: #666d7d;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+header button {
+  color: var(--primary-text);
+}
+
+.recent {
+  gap: 10px;
+  width: 100%;
+  border-radius: 7px;
+  color: #303441;
+  font-size: 14px;
+  text-align: left;
+}
+
+.recent:hover, .recent:focus-visible {
+  background: #f5f6fa;
+}
+
+.recent span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  input, .compact input { font-size: 16px; }
+}
