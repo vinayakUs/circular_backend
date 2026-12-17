@@ -311,3 +311,55 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.nav-search {
+  display: flex;
+  flex: 1 1 280px;
+  min-width: 0;
+  max-width: 320px;
+  margin: 0 16px;
+  background: #f6f7fa;
+  border: 1px solid #dddfe8;
+  border-radius: 8px;
+}
+
+.nav-search:focus-within {
+  border-color: #5e6ad2;
+  background: white;
+}
+
+.nav-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 0 10px;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.nav-search button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 34px;
+  background: transparent;
+  border: none;
+  color: #545970;
+  cursor: pointer;
+}
+
+.nav-search button:hover {
+  color: #414bb5;
+}
+
+@media (min-width: 769px) and (max-width: 1100px) {
+  .nav-links { gap: 12px; }
+  .persona-pill { max-width: clamp(52px, 100vw - 760px, 170px); }
+}
+
+@media (max-width: 768px) {
+  .navbar-container { padding: 0 12px; }
+  .nav-search { margin: 0 0 0 12px; }
+  .nav-search input { font-size: 16px; }
+}

@@ -29,6 +29,14 @@ export class NavbarComponent {
 
   dropdownOpen = false;
 
+  searchCirculars(value: string): void {
+    const q = value.trim();
+    if (!q) return;
+    this.dropdownOpen = false;
+    this.router.navigate(['/ai-search'], { queryParams: { q } });
+  }
+
+
   get currentUsername(): string {
     return this.authSvc.user()?.username ?? '';
   }
