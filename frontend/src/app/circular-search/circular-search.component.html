@@ -1,4 +1,5 @@
-<form role="search" [class.compact]="compact()" (submit)="$event.preventDefault(); submit(field.value)"
+<form role="search" [class.compact]="compact()" [class.joined]="compact() && open && matches().length > 0"
+      (submit)="$event.preventDefault(); submit(field.value)"
       (focusout)="onFocusOut($event)" (keydown.escape)="$event.preventDefault(); field.focus(); open = false">
   @if (!compact()) {
     <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -21,10 +22,12 @@
   </button>
   @if (open && matches().length) {
     <section aria-label="Recent searches" (mousedown)="$event.preventDefault()">
-      <header>
-        Recent searches
-        <button type="button" (click)="history.clear(); field.focus()">Clear all</button>
-      </header>
+      @if (!compact()) {
+        <header>
+          Recent searches
+          <button type="button" (click)="history.clear(); field.focus()">Clear all</button>
+        </header>
+      }
       @for (item of matches(); track $index) {
         <button type="button" class="recent" (click)="submit(item)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -32,6 +35,12 @@
             <path d="M12 6v6l4 2" />
           </svg>
           <span>{{ item }}</span>
+          @if (compact()) {
+            <svg class="recent-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                 stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 12L4 4h7M4 4v7" />
+            </svg>
+          }
         </button>
       }
     </section>
