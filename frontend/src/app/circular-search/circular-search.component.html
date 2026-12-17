@@ -7,11 +7,11 @@
     </svg>
   }
   <input #field type="search" autocomplete="off" aria-label="Search circulars"
-         [placeholder]="compact() ? 'Search circulars' : 'Search circulars, keywords, or topics...'"
+         [placeholder]="compact() ? 'Search circulars or ask a question...' : 'Search circulars, keywords, or topics...'"
          (focus)="open = true" (click)="open = true" (input)="query.set(field.value); open = true" />
   <button class="submit" type="submit" aria-label="Submit search">
     @if (compact()) {
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <circle cx="10" cy="10" r="7" />
         <path d="M15 15l6 6" />
       </svg>

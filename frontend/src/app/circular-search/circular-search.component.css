@@ -16,10 +16,9 @@ form {
 }
 
 form.compact {
-  min-height: 34px;
+  min-height: 38px;
   padding: 0;
-  background: #f5f6f8;
-  border: none;
+  border-color: #e2e5e9;
   border-radius: 9px;
   box-shadow: none;
 }
@@ -45,8 +44,14 @@ input {
 }
 
 .compact input {
-  padding: 0 8px 0 0;
+  padding: 0 0 0 15px;
   font-size: 14px;
+  text-overflow: ellipsis;
+}
+
+.compact input::placeholder {
+  color: #82868c;
+  opacity: 1;
 }
 
 button {
@@ -69,13 +74,16 @@ button {
 }
 
 .compact .submit {
-  order: -1;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 40px;
+  height: 36px;
   padding: 0;
   background: transparent;
+}
+
+.compact .submit svg {
+  color: #667085;
 }
 
 section {
