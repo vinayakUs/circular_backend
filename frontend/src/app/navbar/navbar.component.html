@@ -7,7 +7,7 @@
         class="navbar-logo-img"
       />
     </a>
-    <form class="nav-search" role="search" (submit)="$event.preventDefault(); searchCirculars(query.value)">
+    <form *ngIf="!isAiSearchPage" class="nav-search" role="search" (submit)="$event.preventDefault(); searchCirculars(query.value)">
       <input #query type="search" placeholder="Search circulars" aria-label="Search circulars" />
       <button type="submit" aria-label="Submit search">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -31,7 +31,6 @@
       </a>
       <a routerLink="/experts-by-department" class="nav-link">Tasks</a>
       <a routerLink="/upcoming-changes" routerLinkActive="active" class="nav-link">Changes</a>
-      <a routerLink="/keyword-search" class="nav-link">Search</a>
       <a routerLink="/allcirculars" class="nav-link">All Circulars</a>
     </div>
     <div class="nav-account">

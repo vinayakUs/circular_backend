@@ -27,6 +27,10 @@ export class NavbarComponent {
   private personaSvc = inject(CurrentPersonaService);
   private router = inject(Router);
 
+  get isAiSearchPage(): boolean {
+    return this.router.url.split(/[?#]/, 1)[0] === '/ai-search';
+  }
+
   dropdownOpen = false;
 
   searchCirculars(value: string): void {
