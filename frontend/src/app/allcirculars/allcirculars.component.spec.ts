@@ -13,7 +13,7 @@ describe('AllCircularsComponent search sorting', () => {
     const http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(AllCircularsComponent);
     const component = fixture.componentInstance;
-    const sortButtons = () => fixture.nativeElement.querySelectorAll('[aria-label="Sort results by"] button');
+    const sortButtons = () => fixture.nativeElement.querySelectorAll('.search-sort button');
     const expectRequest = (expected: Record<string, string | null>) => {
       const request = http.expectOne(req => req.url.includes('/api/circulars?'));
       const params = new URL(request.request.url, location.origin).searchParams;
@@ -35,6 +35,7 @@ describe('AllCircularsComponent search sorting', () => {
     component.searchControl.setValue('margin collection');
     component.applySearch();
     expectRequest({ sort: 'score' });
+    expect(sortButtons()[0].getAttribute('aria-pressed')).toBe('true');
     component.onNextPage();
     expectRequest({ offset: '10' });
 
@@ -47,15 +48,24 @@ describe('AllCircularsComponent search sorting', () => {
       source: 'SEBI', sort: 'date', offset: '0'
     });
     expect(sortButtons()[1].getAttribute('aria-pressed')).toBe('true');
+    sortButtons()[1].click();
+    http.expectNone(req => req.url.includes('/api/circulars?'));
     component.onNextPage();
     expectRequest({ sort: 'date', offset: '10' });
+    component.onDepartmentSelect('MIRSD');
+    expectRequest({ sort: 'date', department: 'MIRSD', offset: '0' });
     sortButtons()[0].click();
-    expectRequest({ sort: 'score', offset: '0' });
+    expectRequest({ sort: 'score', department: 'MIRSD', offset: '0' });
 
+    sortButtons()[1].click();
+    expectRequest({ sort: 'date' });
     component.searchControl.setValue('');
     component.applySearch();
     expectRequest({ sort: null });
     expect(sortButtons().length).toBe(0);
+    component.searchControl.setValue('margin');
+    component.applySearch();
+    expectRequest({ sort: 'score' });
     http.verify();
   });
 });

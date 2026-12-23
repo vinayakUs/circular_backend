@@ -283,13 +283,16 @@
               <p class="search-count" role="status">
                 {{ loading ? 'Loading…' : total + (total === 1 ? ' circular' : ' circulars') + ' found' }}
               </p>
-              <div *ngIf="search" class="browse-sources" role="group" aria-label="Sort results by">
-                <button type="button" [attr.aria-pressed]="searchSort === 'score'" (click)="setSearchSort('score')">
-                  Most relevant
-                </button>
-                <button type="button" [attr.aria-pressed]="searchSort === 'date'" (click)="setSearchSort('date')">
-                  Latest
-                </button>
+              <div *ngIf="search" class="search-sort" role="group" aria-labelledby="circular-sort-label">
+                <span class="browse-filter-label" id="circular-sort-label">Sort by</span>
+                <div class="browse-sources">
+                  <button type="button" [attr.aria-pressed]="searchSort === 'score'" (click)="setSearchSort('score')">
+                    Most relevant
+                  </button>
+                  <button type="button" [attr.aria-pressed]="searchSort === 'date'" (click)="setSearchSort('date')">
+                    Latest
+                  </button>
+                </div>
               </div>
             </div>
             <div class="results-empty" *ngIf="!loading && !errorMessage && !circulars.length">

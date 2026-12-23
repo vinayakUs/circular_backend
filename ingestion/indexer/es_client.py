@@ -632,6 +632,7 @@ class ElasticsearchClient:
         page = {
             "from_": offset, "size": limit, "collapse": collapse,
             "sort": [{primary: "desc"}, {secondary: "desc"}, {"circular_db_id": "asc"}],
+            "track_scores": True,
             "source": [
                 "circular_db_id", "circular_id", "source", "department", "issue_date",
                 "full_reference", "title", "applicable_to_nse",

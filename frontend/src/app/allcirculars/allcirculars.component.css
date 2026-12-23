@@ -1050,12 +1050,16 @@
   font-size: 12px;
 }
 
-.results-toolbar {
+.results-toolbar,
+.search-sort {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.results-toolbar {
+  justify-content: space-between;
   margin-bottom: 10px;
 }
 

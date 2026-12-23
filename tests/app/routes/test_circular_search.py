@@ -54,18 +54,24 @@ def test_unique_pages_and_indexed_filters(search):
     client.close_point_in_time.assert_called_once_with(id="new")
 
 
-def test_latest_sorts_by_issue_date_before_paginating(search):
+@pytest.mark.parametrize("sort,primary,secondary", [
+    ("date", "issue_date", "_score"),
+    ("score", "_score", "issue_date"),
+])
+def test_search_sort_before_pagination(search, sort, primary, secondary):
     api, client = search
     client.open_point_in_time.return_value = {"id": "snapshot"}
     client.search.return_value = {
         "hits": {"hits": []},
         "aggregations": {"ids": {"buckets": []}},
     }
-    response = api.get("/api/circulars?search=margin&sort=date&limit=10&offset=20")
+    response = api.get(f"/api/circulars?search=margin&sort={sort}&limit=10&offset=20")
     assert response.status_code == 200
-    assert response.json["search"]["sort"] == "date"
+    assert response.json["search"]["sort"] == sort
     page = client.search.call_args.kwargs
-    assert page["sort"] == [{"issue_date": "desc"}, {"_score": "desc"}, {"circular_db_id": "asc"}]
+    assert page["sort"] == [{primary: "desc"}, {secondary: "desc"}, {"circular_db_id": "asc"}]
+    assert page["track_scores"] is True
+    assert page["collapse"]["field"] == "circular_db_id"
     assert page["from_"] == 20 and page["size"] == 10
 
 
