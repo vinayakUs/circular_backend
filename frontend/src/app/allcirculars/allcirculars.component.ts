@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
-import { CircularsApiService, CircularListItem, SearchScope } from '../services/circulars-api.service';
+import { CircularsApiService, CircularListItem, SearchScope, SearchSort } from '../services/circulars-api.service';
 import { CircularfilterstateService } from '../services/circularfilterstate.service';
 import { Router, RouterModule } from '@angular/router';
 import { finalize, Subscription } from 'rxjs';
@@ -68,6 +68,7 @@ export class AllCircularsComponent implements OnInit {
     matchMode: 'keyword'
   };
   search = '';
+  searchSort: SearchSort = 'score';
   circulars: CircularListItem[] = [];
   total = 0;
 
@@ -140,10 +141,17 @@ export class AllCircularsComponent implements OnInit {
 
     this.searchTooShort = false;
     this.search = query;
+    if (clearingSearch) this.searchSort = 'score';
     this.submittedSearchOptions = {
       scope: this.scope,
       matchMode: this.exactPhrase && this.scope !== 'reference' ? 'phrase' : 'keyword'
     };
+    this.onApply();
+  }
+
+  onSearchSortChange(sort: SearchSort): void {
+    if (!this.search || sort === this.searchSort) return;
+    this.searchSort = sort;
     this.onApply();
   }
 
@@ -155,6 +163,7 @@ export class AllCircularsComponent implements OnInit {
       search: this.search,
       search_scope: this.submittedSearchOptions.scope,
       match_mode: this.submittedSearchOptions.matchMode,
+      sort: this.searchSort,
       source: this.state.filters.source,
       limit: this.pagination.limit,
       offset: this.pagination.offset,
@@ -556,6 +565,7 @@ export class AllCircularsComponent implements OnInit {
     this.state.filters.circular_nos = [];
     this.searchControl.reset();
     this.search = '';
+    this.searchSort = 'score';
     this.searchTooShort = false;
     this.scope = 'all';
     this.exactPhrase = false;

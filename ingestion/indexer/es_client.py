@@ -586,9 +586,11 @@ class ElasticsearchClient:
 
     def search_circulars_page(
         self, query: str, *, scope: str, mode: str, metadata: dict[str, Any],
-        limit: int, offset: int,
+        limit: int, offset: int, sort: str = "score",
     ) -> tuple[list[dict], int]:
-        """Rank one hit per circular and count distinct UUIDs on the same snapshot."""
+        """Sort one hit per circular and count distinct UUIDs on the same snapshot."""
+        if sort not in {"score", "date"}:
+            raise ValueError("sort must be score or date.")
         clauses = []
         highlights = {}
         for name, field, boost in (
@@ -628,9 +630,13 @@ class ElasticsearchClient:
                 }},
             }
 
+        sort_fields = [{"_score": "desc"}, {"issue_date": "desc"}]
+        if sort == "date":
+            sort_fields.reverse()
         page = {
             "from_": offset, "size": limit, "collapse": collapse,
-            "sort": [{"_score": "desc"}, {"issue_date": "desc"}, {"circular_db_id": "asc"}],
+            "sort": [*sort_fields, {"circular_db_id": "asc"}],
+            "track_scores": True,
             "source": [
                 "circular_db_id", "circular_id", "source", "department", "issue_date",
                 "full_reference", "title", "applicable_to_nse",

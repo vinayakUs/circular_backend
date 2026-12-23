@@ -279,9 +279,18 @@
                 {{ pagination.offset ? 'First page' : 'Retry' }}
               </button>
             </div>
-            <p *ngIf="!errorMessage && (loading || search)" class="search-count" role="status">
-              {{ loading ? 'Loading…' : total + (total === 1 ? ' circular' : ' circulars') + ' found' }}
-            </p>
+            <div *ngIf="!errorMessage && (loading || search)" class="results-toolbar">
+              <p class="search-count" role="status">
+                {{ loading ? 'Loading…' : total + (total === 1 ? ' circular' : ' circulars') + ' found' }}
+              </p>
+              <label *ngIf="search" class="search-sort">
+                Sort by
+                <select [ngModel]="searchSort" (ngModelChange)="onSearchSortChange($event)">
+                  <option value="score">Most relevant</option>
+                  <option value="date">Latest</option>
+                </select>
+              </label>
+            </div>
             <div class="results-empty" *ngIf="!loading && !errorMessage && !circulars.length">
               <p class="results-empty-title">{{ search ? 'No matching circulars' : 'No circulars to show yet' }}</p>
               <p class="results-empty-hint">Try a different search or change your filters.</p>
