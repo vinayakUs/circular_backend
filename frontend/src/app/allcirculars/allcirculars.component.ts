@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
-import { CircularsApiService, CircularListItem, SearchScope } from '../services/circulars-api.service';
+import { CircularsApiService, CircularListItem, SearchScope, SearchSort } from '../services/circulars-api.service';
 import { CircularfilterstateService } from '../services/circularfilterstate.service';
 import { Router, RouterModule } from '@angular/router';
 import { finalize, Subscription } from 'rxjs';
@@ -61,6 +61,7 @@ export class AllCircularsComponent implements OnInit {
     { value: 'reference', label: 'Circular no.' }
   ];
   scope: SearchScope = 'all';
+  searchSort: SearchSort = 'score';
   exactPhrase = false;
   searchTooShort = false;
   private submittedSearchOptions: { scope: SearchScope; matchMode: 'keyword' | 'phrase' } = {
@@ -140,10 +141,17 @@ export class AllCircularsComponent implements OnInit {
 
     this.searchTooShort = false;
     this.search = query;
+    if (clearingSearch) this.searchSort = 'score';
     this.submittedSearchOptions = {
       scope: this.scope,
       matchMode: this.exactPhrase && this.scope !== 'reference' ? 'phrase' : 'keyword'
     };
+    this.onApply();
+  }
+
+  setSearchSort(sort: SearchSort): void {
+    if (sort === this.searchSort) return;
+    this.searchSort = sort;
     this.onApply();
   }
 
@@ -155,6 +163,7 @@ export class AllCircularsComponent implements OnInit {
       search: this.search,
       search_scope: this.submittedSearchOptions.scope,
       match_mode: this.submittedSearchOptions.matchMode,
+      sort: this.searchSort,
       source: this.state.filters.source,
       limit: this.pagination.limit,
       offset: this.pagination.offset,
@@ -556,6 +565,7 @@ export class AllCircularsComponent implements OnInit {
     this.state.filters.circular_nos = [];
     this.searchControl.reset();
     this.search = '';
+    this.searchSort = 'score';
     this.searchTooShort = false;
     this.scope = 'all';
     this.exactPhrase = false;

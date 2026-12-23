@@ -33,6 +33,7 @@ export interface Circular {
 }
 
 export type SearchScope = 'all' | 'title' | 'content' | 'reference';
+export type SearchSort = 'score' | 'date';
 
 export type CircularListItem = Omit<Circular, 'url' | 'status' | 'signatories' | 'is_active'> & {
   signatories?: Signatory[];
@@ -196,6 +197,7 @@ export class CircularsApiService {
     search?: string;
     search_scope?: SearchScope;
     match_mode?: 'keyword' | 'phrase';
+    sort?: SearchSort;
     applicable_to_nse?: boolean | null;
     signatory?: string[];
     circular_nos?: string[];
@@ -212,6 +214,7 @@ export class CircularsApiService {
       queryParams.set('search', params.search);
       queryParams.set('search_scope', params.search_scope ?? 'all');
       queryParams.set('match_mode', params.match_mode ?? 'keyword');
+      queryParams.set('sort', params.sort ?? 'score');
     } else {
       if (params.status) queryParams.set('status', params.status);
       params.signatory?.forEach(name => queryParams.append('signatory', name));

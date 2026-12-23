@@ -1050,7 +1050,16 @@
   font-size: 12px;
 }
 
-.search-count { margin-bottom: 10px; }
+.results-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.search-count { margin: 0; }
 
 .circular-content details {
   position: relative;

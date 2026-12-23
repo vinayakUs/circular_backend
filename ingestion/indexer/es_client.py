@@ -586,7 +586,7 @@ class ElasticsearchClient:
 
     def search_circulars_page(
         self, query: str, *, scope: str, mode: str, metadata: dict[str, Any],
-        limit: int, offset: int,
+        limit: int, offset: int, sort: str = "score",
     ) -> tuple[list[dict], int]:
         """Rank one hit per circular and count distinct UUIDs on the same snapshot."""
         clauses = []
@@ -628,9 +628,10 @@ class ElasticsearchClient:
                 }},
             }
 
+        primary, secondary = ("issue_date", "_score") if sort == "date" else ("_score", "issue_date")
         page = {
             "from_": offset, "size": limit, "collapse": collapse,
-            "sort": [{"_score": "desc"}, {"issue_date": "desc"}, {"circular_db_id": "asc"}],
+            "sort": [{primary: "desc"}, {secondary: "desc"}, {"circular_db_id": "asc"}],
             "source": [
                 "circular_db_id", "circular_id", "source", "department", "issue_date",
                 "full_reference", "title", "applicable_to_nse",

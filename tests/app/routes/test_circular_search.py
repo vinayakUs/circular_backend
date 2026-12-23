@@ -43,6 +43,8 @@ def test_unique_pages_and_indexed_filters(search):
     assert item["id"] == "A" and item["match"]["matched_fields"] == ["title"]
     assert "signatories" not in item and "status" not in item and "is_active" not in item
     page, count = [call.kwargs for call in client.search.call_args_list]
+    assert response.json["search"]["sort"] == "score"
+    assert page["sort"] == [{"_score": "desc"}, {"issue_date": "desc"}, {"circular_db_id": "asc"}]
     assert page["collapse"] == {"field": "circular_db_id"}
     assert page["from_"] == page["size"] == 1
     assert page["query"] == count["query"]
@@ -52,8 +54,23 @@ def test_unique_pages_and_indexed_filters(search):
     client.close_point_in_time.assert_called_once_with(id="new")
 
 
+def test_latest_sorts_by_issue_date_before_paginating(search):
+    api, client = search
+    client.open_point_in_time.return_value = {"id": "snapshot"}
+    client.search.return_value = {
+        "hits": {"hits": []},
+        "aggregations": {"ids": {"buckets": []}},
+    }
+    response = api.get("/api/circulars?search=margin&sort=date&limit=10&offset=20")
+    assert response.status_code == 200
+    assert response.json["search"]["sort"] == "date"
+    page = client.search.call_args.kwargs
+    assert page["sort"] == [{"issue_date": "desc"}, {"_score": "desc"}, {"circular_db_id": "asc"}]
+    assert page["from_"] == 20 and page["size"] == 10
+
+
 @pytest.mark.parametrize("param", ["status=FETCHED", "signatory=Sam", "active_only=true",
-                                   "search_scope=body", "match_mode=fuzzy"])
+                                   "search_scope=body", "match_mode=fuzzy", "sort=unknown"])
 def test_reject_unsupported_search_options(search, param):
     api, client = search
     assert api.get("/api/circulars?search=margin&" + param).status_code == 400

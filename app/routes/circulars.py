@@ -482,10 +482,13 @@ def register_routes(app, *, rag_generator) -> None:
         if search:
             scope = request.args.get("search_scope", "all").strip().lower()
             mode = request.args.get("match_mode", "keyword").strip().lower()
+            sort = request.args.get("sort", "score").strip().lower()
             if scope not in {"all", "title", "content", "reference"}:
                 return {"error": "search_scope must be all, title, content or reference."}, 400
             if mode not in {"keyword", "phrase"}:
                 return {"error": "match_mode must be keyword or phrase."}, 400
+            if sort not in {"score", "date"}:
+                return {"error": "sort must be 'score' or 'date'."}, 400
             if raw_signatory or raw_status or active_only:
                 return {"error": "Signatory, status and active_only are available only when browsing."}, 400
 
@@ -499,7 +502,7 @@ def register_routes(app, *, rag_generator) -> None:
             }
             try:
                 items, total = get_es_client().search_circulars_page(
-                    search, scope=scope, mode=mode, limit=limit, offset=offset,
+                    search, scope=scope, mode=mode, sort=sort, limit=limit, offset=offset,
                     metadata={k: v for k, v in metadata.items() if v is not None},
                 )
             except BadRequestError:
@@ -511,7 +514,7 @@ def register_routes(app, *, rag_generator) -> None:
             return {
                 "data": {"circulars": items},
                 "pagination": pagination(total),
-                "search": {"query": search, "scope": scope, "match_mode": mode},
+                "search": {"query": search, "scope": scope, "match_mode": mode, "sort": sort},
             }
 
         db_client = get_postgres_client()
